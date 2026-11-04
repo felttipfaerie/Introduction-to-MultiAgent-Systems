@@ -12,12 +12,12 @@ Open `Tileworld.html` in a modern browser. Everything is contained in that one f
 - **Reset:** restore the starting world with its applied parameters and seed.
 - **Undo:** restore the previous full simulation step, including random state and environmental changes (up to 250 steps).
 - **Auto agents / Manual control:** switch between independent agents and manual movement. In manual mode, select an agent and use arrow keys, WASD, or the direction buttons. Other agents wait while the environment advances.
-- **Speed:** defaults to one step every two seconds, with settings from one step every ten seconds to twenty steps per second.
+- **Speed:** defaults to two steps per second, with settings from one step every ten seconds to twenty steps per second.
 - **Apply & reset world:** apply edited parameters and start a new world.
 
 ## Rules
 
-Each agent has a distinct colour and a matching dotted planned route. Routes show the agent's walking positions, including moves used to push a tile, and update as plans change. An agent without a plan has no route. Manual mode has no planned routes. Agent numbers and a colour legend identify the agents.
+Each agent has a distinct colour and a matching dotted trail showing where it has already travelled. Trails are recorded in Auto and Manual modes, persist after completion, and follow Back/Forward navigation. Reset clears them. Repeated traversal of the same segment is drawn once. Agent numbers and a colour legend identify the agents.
 
 Agents move horizontally or vertically by one cell per step. They can push one tile at a time. One tile fills one hole, which becomes green with a checkmark and is safe to cross. Open holes are dangerous: entering one causes a critical failure and halts the simulation. Undo or Reset can recover from a failure. Automatic agents avoid open holes, including holes that appear in their planned route.
 
@@ -36,3 +36,9 @@ Utility is the number of filled holes divided by the number of holes that appear
 Agents observe the entire grid and plan independently, with rotating sequential movement priority. The planner considers the six closest tiles and at most 4,000 search expansions per tile. It favors expected hole value per movement step. It is not an optimal solver and cannot plan coordinated moves involving several tiles. Agents explore if they find no plan. Unsolvable worlds can reach the step limit without completion.
 
 This is a simplified educational implementation based on the supplied Tileworld description, not a reproduction of the original research software.
+
+## Inspiration and reference
+
+Inspired by the Tileworld thought experiment discussed in Chapter 2 of *An Introduction to MultiAgent Systems* (Wooldridge, 2009).
+
+Wooldridge, M. (2009) *An Introduction to MultiAgent Systems*. 2nd edn. Chichester, UK: John Wiley & Sons.
