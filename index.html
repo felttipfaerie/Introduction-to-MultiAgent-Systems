@@ -6,7 +6,7 @@
 <title>Rose's Parse Tree Learning Tool</title>
 <meta name="description" content="Natural language processing (NLP) helps computers work with human language. Practice English constituency parsing by grouping words into phrases and comparing your syntax tree with a reference.">
 <link rel="canonical" href="https://felttipfaerie.github.io/Introduction-to-MultiAgent-Systems/">
-<link rel="stylesheet" href="parse-tree.css?v=7">
+<link rel="stylesheet" href="parse-tree.css?v=8">
 </head>
 <body>
 <main>
@@ -45,7 +45,7 @@
     <p id="label-description" class="small" aria-live="polite">Hover over or focus on a label to see its meaning.</p>
   </section>
 
-  <div class="trees" id="trees">
+  <div class="trees">
     <section class="tree-card card" aria-labelledby="learner-title">
       <div class="card-head">
         <div>
@@ -130,6 +130,7 @@ special lists in order to help improve the overall quality of SCOWL.</pre>
     </details>
   </details>
   <footer class="small">
+    <p>Find the and contribute to the <a href="https://github.com/felttipfaerie/Introduction-to-MultiAgent-Systems/tree/main/Parse%20Tree%20Experiments">Github repository here</a>.</p>
     <p>The <a href="https://chatgpt.com/s/cx_6b1a3737a59c8191acf74797db69cdaf">project conversation</a> records how ChatGPT 6.2 Sol generated the code.</p>
     <p>The browser parser uses <a href="https://stanfordnlp.github.io/CoreNLP/parse.html">Stanford CoreNLP</a> and was <a href="https://cheerpj.com/">built with CheerpJ</a>. The project includes the <a href="corenlp-notices.txt">CoreNLP license and source</a>.</p>
   </footer>
@@ -8527,7 +8528,6 @@ function render() {
   });
   renderTree(byId("learner-tree"), learner, grading, true);
 
-  byId("trees").classList.toggle("compared", revealed);
   byId("reference-panel").hidden = !revealed;
   byId("feedback").hidden = !revealed;
   byId("legend").hidden = !revealed;
