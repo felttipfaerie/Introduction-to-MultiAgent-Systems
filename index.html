@@ -39,8 +39,11 @@
   button:disabled { opacity: .48; cursor: default; }
   button.primary { color: white; background: var(--accent); border-color: var(--accent); }
   button.primary:hover:not(:disabled) { background: #193e32; }
-  #check:disabled {
+  #check.unavailable:disabled {
     opacity: 1; background: var(--wrong-soft); color: var(--wrong); border-color: #cc8e84;
+  }
+  #check:disabled:not(.unavailable) {
+    opacity: 1; background: var(--canvas); color: var(--muted); border-color: var(--line);
   }
   button[aria-pressed="true"], button.drop {
     background: var(--accent-soft); border-color: var(--accent);
@@ -61,7 +64,8 @@
   .input-row button { min-height: 42px; }
   .small { font-size: .84rem; color: var(--muted); }
   #structure-tools:not([hidden]) { margin-top: 9px; }
-  #input-status:not(:empty), #word-warning {
+  #parser-status:not(:empty) { margin-top: 9px; }
+  #input-status:not(:empty), #word-warning, #parser-status.warning:not(:empty) {
     margin-top: 9px; padding: 8px 11px; border: 1px solid #cc8e84;
     border-radius: 6px; background: var(--wrong-soft); color: var(--wrong);
     font-weight: 600; overflow-wrap: anywhere;
@@ -161,6 +165,7 @@
     </div>
     <p class="small" id="input-status" role="status"></p>
     <p class="small" id="word-warning" role="status" hidden></p>
+    <p class="small" id="parser-status" role="status"></p>
   </form>
 
   <section class="palette card" aria-labelledby="labels-title">
@@ -228,8 +233,8 @@
   </div>
 
   <details class="card">
-    <summary>About the offline parser</summary>
-    <p class="small">The trainer uses a built-in English grammar. It estimates the roles of unfamiliar words and can offer multiple readings for an ambiguous sentence. Its references are best-effort, particularly for idioms, unusual punctuation, and complex phrasing.</p>
+    <summary>About the parsers</summary>
+    <p class="small">The online trainer runs the trained Stanford CoreNLP English parser in your browser. The first load can take a moment. The built-in English grammar is available while it loads and offers additional readings. Reference trees are best-effort analyses.</p>
     <p class="small">Automatic comparison is available for sentences the grammar can parse with up to 80 tokens, counting punctuation. You can still build a tree manually when the trainer cannot generate a reference.</p>
     <details>
       <summary>Spelling dictionary credits</summary>
@@ -260,6 +265,7 @@ special lists in order to help improve the overall quality of SCOWL.</pre>
   </details>
   <footer class="small">
     <p>ChatGPT 6.2 Sol was used to generate the code. <a href="https://chatgpt.com/s/cx_6b1a3737a59c8191acf74797db69cdaf">Project conversation</a></p>
+    <p>Uses <a href="https://stanfordnlp.github.io/CoreNLP/parse.html">Stanford CoreNLP</a>. <a href="https://cheerpj.com/">Built with CheerpJ</a>. <a href="corenlp-notices.txt">CoreNLP license and source</a></p>
   </footer>
   <noscript><p>This exercise needs JavaScript enabled in your browser.</p></noscript>
 </main>
@@ -7985,23 +7991,27 @@ zooming zooms zoophyte zoophytes zoophytic zooplankton zoos zorch zorn zoroaster
 zosma zoster zounds zr zs zsigmondy zubenelgenubi zubeneschamali zucchini zucchinis zukor zulu zululand zulus zuni
 zurich zwieback zwingli zworykin zydeco zygote zygotes zygotic zymurgy zyrtec zyuganov zzz
 </script>
+<script src="stanford-corenlp.js"></script>
 <script>
 "use strict";
+{
 
 const labelGroups = {
   Phrases: {
     S: "Clause", SQ: "Question", SBAR: "Subordinate or relative clause",
     FRAG: "Fragment (a standalone phrase)",
     NP: "Noun phrase", VP: "Verb phrase", PP: "Prepositional phrase",
-    ADJP: "Adjective phrase", ADVP: "Adverb phrase"
+    ADJP: "Adjective phrase", ADVP: "Adverb phrase", QP: "Quantifier phrase",
+    PRT: "Particle phrase", PRN: "Parenthetical", CONJP: "Conjunction phrase",
+    UCP: "Coordination of different phrase types", X: "Unclassified constituent"
   },
   Words: {
     N: "Noun", PROPN: "Proper noun", PRON: "Pronoun", DET: "Determiner",
     V: "Verb", AUX: "Auxiliary", ADJ: "Adjective", ADV: "Adverb", P: "Preposition",
-    CONJ: "Coordinating conjunction", SUB: "Subordinator", WH: "Question word",
+    CONJ: "Coordinating conjunction", SUB: "Subordinator", WH: "Question or exclamation word",
     REL: "Relative word",
     NUM: "Number", POSS: "Possessive", CONTR: "Subject + auxiliary contraction",
-    INTJ: "Interjection", PUNCT: "Punctuation"
+    INTJ: "Interjection", PART: "Particle", PUNCT: "Punctuation"
   }
 };
 const labels = Object.assign({}, labelGroups.Phrases, labelGroups.Words);
@@ -8248,10 +8258,14 @@ function generateReferences(words) {
 const byId = id => document.getElementById(id);
 const spelling = new Set(byId("english-wordlist").textContent.trim().split(/\s+/));
 const dragFormats = {label: "application/x-parse-label", word: "application/x-parse-word"};
+const stanfordLabels = new Set(Object.keys(labels));
+const stanfordTrees = new WeakSet();
 let words = [];
 let wordPositions;
 let learner;
 let references = [];
+let preparingStanford = false;
+let stanfordFailed = false;
 let revealed = false;
 let referenceIndex = 0;
 let currentExample = 0;
@@ -8291,6 +8305,7 @@ function start(sentence, focusTree = false) {
   }
 
   const unfamiliar = [...new Set(writtenWords.filter(word => !recognizedWord(word)))];
+  status.textContent = "";
   if (unfamiliar.length) {
     const list = unfamiliar.map(word => "“" + word + "”").join(", ");
     warning.textContent = "Unrecognized " + (unfamiliar.length === 1 ? "word" : "words") + " · " + list +
@@ -8305,6 +8320,8 @@ function start(sentence, focusTree = false) {
     wordPositions.get(word).push(index);
   });
   references = generateReferences(words);
+  preparingStanford = Boolean(window.stanfordConstituency?.available && words.length <= comparisonLimit);
+  stanfordFailed = false;
   nextId = 0;
   learner = makeBox();
   selected = [];
@@ -8314,14 +8331,41 @@ function start(sentence, focusTree = false) {
   revealed = false;
   referenceIndex = 0;
   structureOpen = false;
-  status.textContent = references.length ? "" : words.length > comparisonLimit
-    ? "Check answer is unavailable for sentences over " + comparisonLimit + " tokens. You can still build your tree below."
-    : "Check answer is unavailable because the offline grammar could not generate a reference for this sentence. You can still build your tree below.";
   byId("learner-viewport").scrollLeft = 0;
   byId("learner-viewport").scrollTop = 0;
   buildWordBank();
   render();
+  if (preparingStanford) addStanfordReference(learner, words);
   if (focusTree && references.length && !unfamiliar.length) byId("add-" + learner.id).focus();
+}
+
+async function addStanfordReference(exercise, tokens) {
+  let deadline;
+  const stillCurrent = () => learner === exercise;
+  try {
+    const tree = await Promise.race([
+      window.stanfordConstituency.parse(tokens, stanfordLabels, stillCurrent),
+      new Promise((_, reject) => {
+        deadline = setTimeout(() => reject(new Error("Stanford parser timed out.")), 60000);
+      })
+    ]);
+    if (!stillCurrent() || !tree) return;
+    const shown = revealed ? references[referenceIndex] : null;
+    const representation = JSON.stringify(tree);
+    const duplicate = references.findIndex(reference => JSON.stringify(reference) === representation);
+    const reference = duplicate >= 0 ? references.splice(duplicate, 1)[0] : tree;
+    stanfordTrees.add(reference);
+    references.unshift(reference);
+    referenceIndex = shown ? references.indexOf(shown) : 0;
+  } catch {
+    if (stillCurrent()) stanfordFailed = true;
+  } finally {
+    clearTimeout(deadline);
+    if (stillCurrent()) {
+      preparingStanford = false;
+      render();
+    }
+  }
 }
 
 function locate(node) {
@@ -8579,10 +8623,25 @@ function render() {
   byId("progress").textContent = labeled + " of " + total + " boxes labeled · " +
     placed.size + " of " + words.length + " sentence tiles placed";
   const check = byId("check");
+  const unavailable = !preparingStanford && !references.length;
   check.disabled = !references.length;
-  check.textContent = check.disabled ? "Check unavailable" : "Check answer";
-  if (check.disabled) check.setAttribute("aria-describedby", "input-status");
+  check.classList.toggle("unavailable", unavailable);
+  check.textContent = unavailable ? "Check unavailable" : check.disabled ? "Preparing reference" : "Check answer";
+  if (check.disabled) check.setAttribute("aria-describedby", "parser-status");
   else check.removeAttribute("aria-describedby");
+  const parserStatus = byId("parser-status");
+  parserStatus.classList.toggle("warning", unavailable || stanfordFailed);
+  if (preparingStanford) {
+    parserStatus.textContent = references.length
+      ? "Loading Stanford CoreNLP. You can check with the built-in grammar now."
+      : "Loading Stanford CoreNLP to generate a reference. You can build your tree now.";
+  } else if (unavailable) {
+    parserStatus.textContent = words.length > comparisonLimit
+      ? "Check answer is unavailable for sentences over " + comparisonLimit + " tokens. You can still build your tree below."
+      : "Check answer is unavailable because the parsers could not generate a reference for this sentence. You can still build your tree below.";
+  } else {
+    parserStatus.textContent = stanfordFailed ? "Stanford CoreNLP could not load a reference. Checking uses the built-in grammar." : "";
+  }
   const parent = selected.length ? locate(selected[0]) : null;
   byId("clear-box").disabled = selected.length !== 1 || (!selected[0].label && selected[0].index === undefined);
   byId("remove-box").disabled = selected.length !== 1 || !parent;
@@ -8615,7 +8674,8 @@ function render() {
     ? "Your tree matches this reference."
     : matches + " of " + grading.given + " label boxes match this reference.") +
     (outOfOrder ? " Check the order of the words from left to right." : "");
-  byId("reference-note").textContent = references.length > 1 ? "One possible reading" : "Generated analysis";
+  const engineName = stanfordTrees.has(references[referenceIndex]) ? "Stanford CoreNLP" : "Built-in English grammar";
+  byId("reference-note").textContent = engineName + (references.length > 1 ? " · One possible reading" : "");
   byId("alternatives").hidden = references.length < 2;
   byId("reference-index").textContent = (referenceIndex + 1) + " / " + references.length;
 }
@@ -8706,6 +8766,7 @@ for (const [id, direction] of [["previous", -1], ["next", 1]]) {
 
 byId("sentence").value = examples[0];
 start(examples[0]);
+}
 </script>
 </body>
 </html>
