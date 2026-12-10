@@ -6,7 +6,7 @@
 <title>Rose's Parse Tree Learning Tool</title>
 <meta name="description" content="Natural language processing (NLP) helps computers work with human language. Practice English constituency parsing by grouping words into phrases and comparing your syntax tree with a reference.">
 <link rel="canonical" href="https://felttipfaerie.github.io/Introduction-to-MultiAgent-Systems/how-it-works.html">
-<link rel="stylesheet" href="parse-tree.css?v=3">
+<link rel="stylesheet" href="parse-tree.css?v=4">
 </head>
 <body>
 <main>
@@ -58,15 +58,20 @@
       <dl class="decisions">
         <dt>UI decisions</dt>
         <dd>
-          <p>Rose found the pre-shaped tree too easy. Starting with one blank root makes students decide how many branches to add, where each word belongs, and which labels fit.</p>
-          <p>Rose requested a reference tree beside the attempt, with coloured corrections, so students could trace errors back to the branches they built. She chose red for unavailable checks after missing a muted warning.</p>
+          <p>Pre-shaped tree was too easy. Starting with one blank root makes students decide how many branches to add, where each word belongs, and which labels fit.</p>
+          <p>Display reference tree beside the attempt, with coloured corrections, so students could trace errors back to the branches they built.</p>
+          <p> Warning messages are displayed in red to highlight unavailable options.</p>
         </dd>
         <dt>Evaluate Stanford CoreNLP on real examples</dt>
         <dd>At Rose’s request, ChatGPT compared both parsers on 20 English sentences. CoreNLP returned trees for all 20 and the original parser returned trees for 17. The comparison also exposed labeling errors in some trained outputs.</dd>
         <dt>Publish a browser-only portfolio tool</dt>
         <dd>Rose chose GitHub Pages so students could open a link and start practicing without installing software or running a build.</dd>
-        <dt>Add guides for computer science students</dt>
+        <dt>Add guides</dt>
         <dd>Rose asked for an NLP introduction, a label guide with examples, and an explanation of the implementation. Students can look up a concept and return to their tree.</dd>
+        <dt>Adapt the comparison layout to screen size</dt>
+        <dd>The tool adapts its layout based on the available screen space, ensuring usability across different devices.</dd>
+        <dt>Match the Felt Tip Faerie portfolio</dt>
+        <dd>Rose asked for the learning tool to share the typography and colours of her <a href="https://www.felttipfaerie.com/">Felt Tip Faerie website</a> so visitors can recognise it as part of her portfolio.</dd>
       </dl>
     </section>
 
@@ -81,8 +86,8 @@
         <dd>CheerpJ let the trained Java parser run on a static site. The original parser can give feedback while CoreNLP loads. It also supplies a prepositional-phrase reading for <em>all about</em> in a sentence where CoreNLP labeled <em>about</em> as an adjective.</dd>
         <dt>Separate spelling from syntax</dt>
         <dd>The embedded <a href="https://github.com/en-wl/wordlist-diff/tree/rel-2026.02.25">SCOWL English word list</a> flags unfamiliar words. Students can still build trees with proper names or unusual vocabulary.</dd>
-        <dt>Adapt the comparison layout to screen size</dt>
-        <dd>Stacked trees and larger tap targets give phone users enough space to edit. Wider screens keep the trees side by side, with a width limit and larger text on 4K displays.</dd>
+        <dt>Keep the brand colours and feedback distinct</dt>
+        <dd>The shared stylesheet applies the portfolio’s black, pink, cyan, and yellow to navigation and practice controls. Green, red, and blue still identify correct answers, items to review, and changes in the reference tree.</dd>
       </dl>
     </section>
 
@@ -100,6 +105,7 @@
         <li><strong>Trained parser in the browser.</strong> CoreNLP added coverage for examples such as <em>What a lovely day!</em> The original analysis stayed available as an alternative where it fit the sentence better.</li>
         <li><strong>Learning guides and responsive layout.</strong> The site gained the label guide and implementation page. Tests from narrow phone screens to 4K informed the updated spacing and type sizes.</li>
         <li><strong>Shared identity and project history.</strong> The pages adopted the same title and description. The implementation page gained a record of the design decisions, and release notes added a place to credit future contributors.</li>
+        <li><strong>Portfolio styling.</strong> At Rose’s request, the trainer and its guides adopted the Felt Tip Faerie palette, Montserrat typography, and rounded buttons. Dedicated colours and symbols keep grading feedback distinct from the theme.</li>
       </ol>
     </section>
   </article>
