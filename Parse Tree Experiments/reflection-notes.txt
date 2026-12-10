@@ -7,3 +7,5 @@ Wrongly identified "the boy who lived" as a question and not a statement.
 It also forgot elements and was unable to parse things like "Not all those who wander are lost".
 
 This task is an example of a complex task that can be solved more effectively by a computer than the average human with a simple script.
+
+The original parser was custom-made, I later edited it to use a more generic tag system for a more comprehensive coverage.
