@@ -8020,6 +8020,7 @@ const vocabulary = {
   PRON: "i me you he him she her it we us they them myself yourself himself herself itself ourselves themselves someone anyone everyone no-one nobody somebody something anything everything nothing one this that these those all both some any none many few several",
   QDET: "all both",
   NEG: "not",
+  ALL_ADVERB: "all",
   AUX: "am is are was were be been being have has had do does did can could will would shall should may might must to",
   V: "am is are was were be been being have has had do does did can open opens opened close closes closed give gives gave given get gets got gotten help helps helped say says said tell tells told show shows showed shown send sends sent see sees saw seen hear hears heard sit sits sat stand stands stood sleep sleeps slept wake wakes woke woken take takes took taken make makes made put puts placed place places read reads write writes wrote written buy buys bought sell sells sold bring brings brought catch catches caught teach teaches taught think thinks thought know knows knew known find finds found keep keeps kept hold holds held leave leaves left go goes went gone come comes came run runs ran swim swims swam eat eats ate eaten drink drinks drank drunk sing sings sang sung fly flies flew flown drive drives drove driven ride rides rode ridden lead leads led meet meets met pay pays paid cut cuts hit hits set sets let lets rise rises rose fallen fell fall falls grow grows grew grown break breaks broke broken speak speaks spoke spoken throw throws threw thrown win wins won lose loses lost begin begins began begun choose chooses chose chosen like likes liked love loves loved want wants wanted need needs needed needing walk walks walked talk talks talked look looks looked watch watches watched bark barks barked rain rains rained wait waits waited land lands landed work works worked play plays played stop stops stopped start starts started live lives lived smile smiles smiled jump jumps jumped chase chases chased arrive arrives arrived laugh laughs laughed seem seems seemed become becomes became offer offers offered examine examines examined repair repairs repaired raise raises raised wander wanders wandered wandering",
   N: "boy boys girl girls child children man men woman women person people cat cats dog dogs bird birds horse horses duck ducks fly flies fish mouse mice sheep door doors window windows car bus train book books computer computers table tables flower flowers kitchen kitchens cup cups coffee tea milk rain snow water weather student students teacher teachers school schools homework desk desks letter letters email emails colleague colleagues manager managers government governments internet voice voices scientist scientists experiment experiments sample samples microscope microscopes telescope telescopes instrument instruments university universities accommodation campus engineer engineers screwdriver screwdrivers park garden house houses home homes apple apples banana bananas pizza lunch dinner room rooms mother father brother sister friend friends interest interests rate rates money job jobs team teams day days night nights morning mornings year years minute minutes town city cities world sun moon light lights bear bears bell bells music song songs piano guitar key keys bank banks saw saws can cans work works play plays chicken chickens garden gardens tree trees leaf leaves paper papers shop shops box boxes",
@@ -8034,7 +8035,10 @@ const vocabulary = {
   CONTR: "i'm you're he's she's it's we're they're i've you've we've they've i'd you'd he'd she'd we'd they'd i'll you'll he'll she'll it'll we'll they'll",
   INTJ: "wow oh hello hi hey ouch oops alas hooray help"
 };
-const displayTags = {QDET: "DET", NEG: "ADV", QNP: "NP", RELCL: "SBAR", EMBQ: "SBAR"};
+const displayTags = {
+  QDET: "DET", NEG: "ADV", ALL_ADVERB: "ADV", QNP: "NP", RELCL: "SBAR", EMBQ: "SBAR",
+  GAP_PP: "PP", GAP_VP: "VP", GAP_S: "S", GAP_SQ: "SQ"
+};
 const lexicon = new Map();
 for (const [tag, list] of Object.entries(vocabulary)) {
   for (const word of list.split(" ")) {
@@ -8090,6 +8094,14 @@ const productions = [
   ["SQ", "QNP SQ", 1.1], ["SQ", "NP VP", 2.4], ["QNP", "WH @nom", 0.2],
   ["SBAR", "SUB S"], ["EMBQ", "WH VP", 0.1], ["EMBQ", "WH S", 0.4],
   ["RELCL", "REL VP", 0.1], ["RELCL", "REL S", 0.4],
+  // A fronted question or relative word can supply the object of a final preposition.
+  ["SQ", "WH GAP_SQ"], ["SQ", "QNP GAP_SQ", 0.3],
+  ["EMBQ", "WH GAP_S", 0.3], ["EMBQ", "QNP GAP_S", 0.4],
+  ["RELCL", "REL GAP_S", 0.4],
+  ["GAP_S", "NP GAP_VP"],
+  ["GAP_SQ", "AUX NP GAP_PP"], ["GAP_SQ", "AUX NP GAP_VP"],
+  ["GAP_VP", "V GAP_PP"], ["GAP_VP", "VP GAP_PP", 0.4], ["GAP_VP", "AUX GAP_VP"],
+  ["GAP_PP", "P"], ["GAP_PP", "ALL_ADVERB P"],
   ["NP", "N", 0.25], ["NP", "PRON"], ["NP", "PROPN"], ["NP", "NUM"], ["NP", "WH", 0.6],
   ["NP", "DET @nom"], ["NP", "DET NUM @nom", 0.1], ["NP", "NUM @nom", 0.15],
   ["NP", "POSS @nom"], ["NP", "DET POSS @nom"],
@@ -8109,7 +8121,7 @@ const productions = [
   ["VP", "VP PP", 0.45], ["VP", "VP ADVP", 0.2], ["VP", "ADVP VP", 0.2],
   ["VP", "VP SBAR", 0.6], ["VP", "VP EMBQ", 0.6],
   ["VP", "VP CONJ VP", 0.3], ["VP", "VP NP", 1.8],
-  ["PP", "P NP"], ["PP", "P VP", 1.4], ["PP", "PP CONJ PP", 0.4],
+  ["PP", "P NP"], ["PP", "ALL_ADVERB P NP"], ["PP", "P VP", 1.4], ["PP", "PP CONJ PP", 0.4],
   ["ADJP", "ADJ"], ["ADJP", "ADVP ADJP", 0.1], ["ADJP", "ADJP PP", 0.45],
   ["ADJP", "ADJP CONJ ADJP", 0.35],
   ["ADVP", "ADV"], ["ADVP", "ADV ADVP", 0.15]
