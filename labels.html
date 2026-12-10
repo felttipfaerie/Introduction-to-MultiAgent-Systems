@@ -3,30 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Parse Tree Labels with Examples | NLP Constituency Parsing</title>
-<meta name="description" content="A reference table for English parse tree labels. Learn what NP, VP, PP, SBAR, and the trainer’s part-of-speech tags mean with examples for NLP students.">
+<title>Rose's Parse Tree Learning Tool</title>
+<meta name="description" content="Natural language processing (NLP) helps computers work with human language. Practice English constituency parsing by grouping words into phrases and comparing your syntax tree with a reference.">
 <link rel="canonical" href="https://felttipfaerie.github.io/Introduction-to-MultiAgent-Systems/labels.html">
-<link rel="stylesheet" href="parse-tree.css?v=2">
+<link rel="stylesheet" href="parse-tree.css?v=3">
 </head>
 <body>
 <main>
-  <nav class="site-nav" aria-label="Parse Tree Trainer">
+  <nav class="site-nav" aria-label="Rose's Parse Tree Learning Tool">
     <a href="./">Trainer</a>
     <a href="labels.html" aria-current="page">Label guide</a>
     <a href="how-it-works.html">How it works</a>
   </nav>
-  <header>
-    <h1>Parse tree label guide</h1>
-    <p>Use this reference when labeling an English constituency tree in the NLP trainer. Phrase labels describe groups of tokens. Word labels describe the roles of individual tokens. Bold text identifies the part of each example that gets the label.</p>
-    <p class="reading-links">
-      <a href="#phrase-labels">Phrase and clause labels</a>
-      <a href="#word-labels">Word and punctuation labels</a>
-      <a href="https://en.wikipedia.org/wiki/Constituent_(linguistics)">Constituents in linguistics on Wikipedia</a>
-    </p>
+  <header class="trainer-intro">
+    <h1>Rose's Parse Tree Learning Tool</h1>
+    <p><a href="https://en.wikipedia.org/wiki/Natural_language_processing">Natural language processing (NLP)</a> helps computers work with human language. Practice <a href="https://stanfordnlp.github.io/CoreNLP/parse.html">English constituency parsing</a> by grouping words into phrases and comparing your syntax tree with a reference.</p>
   </header>
+  <section class="page-intro" aria-labelledby="guide-title">
+    <h2 id="guide-title">Parse tree label guide</h2>
+    <p>Use this reference when labeling an English constituency tree in the NLP trainer. Phrase labels describe groups of tokens. Word labels describe the roles of individual tokens. Bold text identifies the part of each example that gets the label.</p>
+    <p>Look up <a href="#phrase-labels">phrase and clause labels</a> or <a href="#word-labels">word and punctuation labels</a>. Wikipedia explains <a href="https://en.wikipedia.org/wiki/Constituent_(linguistics)">how linguists identify constituents</a>.</p>
+  </section>
 
   <section class="guide card" aria-labelledby="phrase-labels">
-    <h2 id="phrase-labels">Phrase and clause labels</h2>
+    <h3 id="phrase-labels">Phrase and clause labels</h3>
     <table class="label-table" aria-labelledby="phrase-labels">
       <thead><tr><th scope="col">Label</th><th scope="col">What it means</th><th scope="col">Example</th></tr></thead>
       <tbody>
@@ -50,7 +50,7 @@
   </section>
 
   <section class="guide card" aria-labelledby="word-labels">
-    <h2 id="word-labels">Word and punctuation labels</h2>
+    <h3 id="word-labels">Word and punctuation labels</h3>
     <table class="label-table" aria-labelledby="word-labels">
       <thead><tr><th scope="col">Label</th><th scope="col">What it means</th><th scope="col">Example</th></tr></thead>
       <tbody>
@@ -77,7 +77,7 @@
     </table>
   </section>
 
-  <footer class="small"><p><a href="./">Practice labeling a parse tree</a></p></footer>
+  <footer class="small"><p>Use these labels when you <a href="./">build a parse tree in the trainer</a>.</p></footer>
 </main>
 </body>
 </html>
