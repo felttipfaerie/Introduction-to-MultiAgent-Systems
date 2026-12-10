@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How It Works | Rose's Parse Tree Learning Tool</title>
+<meta name="description" content="See how Rose and ChatGPT designed and iterated on an NLP learning tool, from a JavaScript chart parser to Stanford CoreNLP constituency parsing in the browser.">
+<link rel="canonical" href="https://felttipfaerie.github.io/Introduction-to-MultiAgent-Systems/how-it-works.html">
+<link rel="stylesheet" href="parse-tree.css?v=3">
+</head>
+<body>
+<main>
+  <nav class="site-nav" aria-label="Rose's Parse Tree Learning Tool">
+    <a href="parse_tree_trainer.html">Trainer</a>
+    <a href="labels.html">Label guide</a>
+    <a href="how-it-works.html" aria-current="page">How it works</a>
+  </nav>
+  <header>
+    <h1>How the learning tool works</h1>
+    <p>Follow an English sentence from tokens to a constituency tree. See how Rose shaped the exercise and how ChatGPT implemented and tested it.</p>
+    <p class="reading-links">
+      <a href="#rose-decisions">Rose’s design decisions</a>
+      <a href="#implementation-decisions">ChatGPT’s implementation decisions</a>
+      <a href="#iterations">Development iterations</a>
+    </p>
+  </header>
+
+  <article class="explanation" aria-label="Trainer implementation">
+    <section class="card" aria-labelledby="representation">
+      <h2 id="representation">A sentence as a tree</h2>
+      <p>The tokenizer splits the input into words and punctuation tiles. These become the leaves of the tree. Each branch groups tokens or smaller phrases into a larger constituent. In the example below, <code>NP</code> groups the subject <strong>The cat</strong>, while <code>VP</code> holds the predicate <strong>slept</strong>.</p>
+      <pre><code>(S
+  (NP (DET The) (N cat))
+  (VP (V slept))
+  (PUNCT .))</code></pre>
+      <p><a href="labels.html">Look up the syntax tree labels</a></p>
+    </section>
+
+    <section class="card" aria-labelledby="engines">
+      <h2 id="engines">How the parsers generate references</h2>
+      <p>The first version used a rule-based chart parser written in JavaScript. It works bottom-up, storing candidate phrases for spans of tokens. A rule such as <code>S → NP VP</code> lets it join a noun phrase and a verb phrase into a clause. Rule costs help rank competing trees.</p>
+      <p>Stanford CoreNLP adds a trained English constituency parser. CheerpJ runs the Java library in the browser, and a JavaScript adapter converts CoreNLP’s tags into the Trainer’s label set. The built-in chart parser can provide a reference while CoreNLP loads and can offer alternate readings. <a href="https://stanfordnlp.github.io/CoreNLP/parse.html">Stanford CoreNLP constituency parsing</a> · <a href="https://cheerpj.com/docs/overview">CheerpJ browser runtime</a></p>
+    </section>
+
+    <section class="card" aria-labelledby="grading">
+      <h2 id="grading">How Check answer compares trees</h2>
+      <p>The checker looks at each box’s label, the positions of its words, and how its immediate children divide those words. It shows the generated reference closest to your tree and highlights differences.</p>
+      <p>Some sentences allow several valid structures. In <em>I saw the dog with a telescope</em>, <em>with a telescope</em> can describe how I saw the dog or identify which dog I saw. When the parsers offer several readings, use the arrows above the reference to compare them.</p>
+    </section>
+
+    <section class="card" aria-labelledby="development">
+      <h2 id="development">How the code was made</h2>
+      <p>Rose specified the exercise and tested it with her own sentences. ChatGPT 6.2 Sol generated the HTML, CSS, and JavaScript and revised the implementation in response to that feedback. <a href="https://chatgpt.com/s/cx_6b1a3737a59c8191acf74797db69cdaf">Read the project conversation</a></p>
+      <p>The public deployment contains the static pages, parser adapter, and model bundle. <a href="https://github.com/felttipfaerie/Introduction-to-MultiAgent-Systems/tree/refs/heads/codex/parse-tree-pages">Browse the source on GitHub</a></p>
+    </section>
+
+    <section class="card" aria-labelledby="rose-decisions">
+      <h2 id="rose-decisions">Rose’s design decisions</h2>
+      <dl class="decisions">
+        <dt>Let students build the whole tree</dt>
+        <dd>Rose found the pre-shaped tree too easy. Starting with one blank root makes students decide how many branches to add, where each word belongs, and which labels fit.</dd>
+        <dt>Show feedback beside the attempt</dt>
+        <dd>Rose requested a reference tree and coloured corrections. Keeping both trees visible lets students trace a grouping or labeling error back to the branch they built.</dd>
+        <dt>Make warnings red</dt>
+        <dd>Rose missed a muted warning when checking was unavailable. A red message explains the problem where students enter the sentence.</dd>
+        <dt>Publish a browser-only portfolio tool</dt>
+        <dd>Rose chose GitHub Pages so students could open a link and start practicing without installing software or running a build.</dd>
+        <dt>Add guides for computer science students</dt>
+        <dd>Rose asked for an NLP introduction, a label guide with examples, and an explanation of the implementation. Students can look up a concept and return to their tree.</dd>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="implementation-decisions">
+      <h2 id="implementation-decisions">ChatGPT’s implementation decisions</h2>
+      <dl class="decisions">
+        <dt>Start with a JavaScript chart parser</dt>
+        <dd>A small rule-based parser fit the first version’s offline, single-file requirement and made the grammar rules easy to inspect and extend.</dd>
+        <dt>Evaluate Stanford CoreNLP on real examples</dt>
+        <dd>At Rose’s request, ChatGPT compared both parsers on 20 English sentences. CoreNLP returned trees for all 20 and the original parser returned trees for 17. The comparison also exposed labeling errors in some trained outputs.</dd>
+        <dt>Run CoreNLP in the browser and keep the original parser</dt>
+        <dd>CheerpJ let the trained Java parser run on a static site. The original parser can give feedback while CoreNLP loads. It also supplies a prepositional-phrase reading for <em>all about</em> in a sentence where CoreNLP labeled <em>about</em> as an adjective.</dd>
+        <dt>Separate spelling from syntax</dt>
+        <dd>The embedded SCOWL word list flags unfamiliar words. Students can still build trees with proper names or unusual vocabulary. <a href="https://github.com/en-wl/wordlist-diff/tree/rel-2026.02.25">SCOWL English word lists</a></dd>
+        <dt>Adapt the comparison layout to screen size</dt>
+        <dd>Stacked trees and larger tap targets give phone users enough space to edit. Wider screens keep the trees side by side, with a width limit and larger text on 4K displays.</dd>
+      </dl>
+    </section>
+
+    <section class="card full-card" aria-labelledby="iterations">
+      <h2 id="iterations">Development iterations</h2>
+      <ol class="iterations">
+        <li><strong>Offline prototype.</strong> The first HTML page paired a pre-shaped tree with a JavaScript grammar so students could practice assigning labels.</li>
+        <li><strong>Manual tree construction.</strong> Rose’s feedback changed the exercise to one blank root, a word bank, and a <strong>+</strong> button that adds a single child.</li>
+        <li><strong>Grammar fixes and clearer feedback.</strong> Test sentences exposed errors such as reading <em>The boy who lived</em> as a question. The grammar gained separate relative-clause labels, and unavailable checks became red warnings.</li>
+        <li><strong>Public release and parser comparison.</strong> The tool went live on GitHub Pages. Further examples, including <em>I don’t know what that was all about</em>, exposed gaps that led Rose to request a test of Stanford CoreNLP.</li>
+        <li><strong>Trained parser in the browser.</strong> CoreNLP added coverage for examples such as <em>What a lovely day!</em> The original analysis stayed available as an alternative where it fit the sentence better.</li>
+        <li><strong>Learning guides and responsive layout.</strong> The site gained the label guide and implementation page. Tests from narrow phone screens to 4K informed the updated spacing and type sizes.</li>
+      </ol>
+    </section>
+  </article>
+
+  <footer class="small"><p><a href="parse_tree_trainer.html">Practice building a constituency tree</a></p></footer>
+</main>
+</body>
+</html>
