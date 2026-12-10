@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the Parse Tree Trainer Works | NLP and Stanford CoreNLP</title>
+<meta name="description" content="Explore how the Parse Tree Trainer uses JavaScript, Stanford CoreNLP, a rule-based chart parser, and tree comparison to teach NLP constituency parsing.">
+<link rel="canonical" href="https://felttipfaerie.github.io/Introduction-to-MultiAgent-Systems/how-it-works.html">
+<link rel="stylesheet" href="parse-tree.css">
+</head>
+<body>
+<main>
+  <nav class="site-nav" aria-label="Parse Tree Trainer">
+    <a href="./">Trainer</a>
+    <a href="labels.html">Label guide</a>
+    <a href="how-it-works.html" aria-current="page">How it works</a>
+  </nav>
+  <header>
+    <h1>How the parse tree trainer works</h1>
+    <p>Follow an English sentence from tokens to a constituency tree, then see how the trainer compares that tree with a student’s answer.</p>
+  </header>
+
+  <article class="explanation" aria-label="Trainer implementation">
+    <section class="card" aria-labelledby="representation">
+      <h2 id="representation">A sentence as a tree</h2>
+      <p>The tokenizer splits the input into words and punctuation tiles. These become the leaves of the tree. Each branch groups tokens or smaller phrases into a larger constituent. In the example below, <code>NP</code> groups the subject <strong>The cat</strong>, while <code>VP</code> holds the predicate <strong>slept</strong>.</p>
+      <pre><code>(S
+  (NP (DET The) (N cat))
+  (VP (V slept))
+  (PUNCT .))</code></pre>
+      <p><a href="labels.html">Look up the syntax tree labels</a></p>
+    </section>
+
+    <section class="card" aria-labelledby="engines">
+      <h2 id="engines">How the parsers generate references</h2>
+      <p>The first version used a rule-based chart parser written in JavaScript. It works bottom-up, storing candidate phrases for spans of tokens. A rule such as <code>S → NP VP</code> lets it join a noun phrase and a verb phrase into a clause. Rule costs help rank competing trees.</p>
+      <p>Stanford CoreNLP adds a trained English constituency parser. CheerpJ runs the Java library in the browser, and a JavaScript adapter converts CoreNLP’s tags into the Trainer’s label set. The built-in chart parser can provide a reference while CoreNLP loads and can offer alternate readings. <a href="https://stanfordnlp.github.io/CoreNLP/parse.html">Stanford CoreNLP constituency parsing</a> · <a href="https://cheerpj.com/docs/overview">CheerpJ browser runtime</a></p>
+    </section>
+
+    <section class="card" aria-labelledby="grading">
+      <h2 id="grading">How Check answer compares trees</h2>
+      <p>The checker looks at each box’s label, the positions of its words, and how its immediate children divide those words. It shows the generated reference closest to your tree and highlights differences.</p>
+      <p>Some sentences allow several valid structures. In <em>I saw the dog with a telescope</em>, <em>with a telescope</em> can describe how I saw the dog or identify which dog I saw. When the parsers offer several readings, use the arrows above the reference to compare them.</p>
+    </section>
+
+    <section class="card" aria-labelledby="development">
+      <h2 id="development">How the code was made</h2>
+      <p>ChatGPT 6.2 Sol generated the HTML, CSS, and JavaScript. Testing student-entered sentences exposed gaps in the original grammar, including relative clauses and embedded questions. A comparison on 20 English examples prompted the addition of Stanford CoreNLP. <a href="https://chatgpt.com/s/cx_6b1a3737a59c8191acf74797db69cdaf">Read the project conversation</a></p>
+      <p>The app is served as static files on GitHub Pages. JavaScript handles tree editing and scoring in the browser, and the embedded SCOWL word list flags unfamiliar words. Spelling and grammatical structure are checked separately. <a href="https://github.com/felttipfaerie/Introduction-to-MultiAgent-Systems/tree/refs/heads/codex/parse-tree-pages">Browse the trainer source on GitHub</a> · <a href="https://github.com/en-wl/wordlist-diff/tree/rel-2026.02.25">SCOWL English word lists</a></p>
+    </section>
+  </article>
+
+  <footer class="small"><p><a href="./">Practice building a constituency tree</a></p></footer>
+</main>
+</body>
+</html>
