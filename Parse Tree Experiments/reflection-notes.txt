@@ -9,3 +9,5 @@ It also forgot elements and was unable to parse things like "Not all those who w
 This task is an example of a complex task that can be solved more effectively by a computer than the average human with a simple script.
 
 The original parser was custom-made, I later edited it to use a more generic tag system for a more comprehensive coverage.
+
+Some sentences even displayed more than one solution in the application I created
