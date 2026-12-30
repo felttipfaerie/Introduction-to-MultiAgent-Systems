@@ -1,23 +1,37 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Folio · Research desk</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f6f5f0;color:#183735;font:16px/1.5 system-ui}header{background:#123d3a;color:white;padding:17px 6%;display:flex;align-items:center;gap:14px}header b{font: bold 27px Georgia}header span{margin-left:auto;font-size:13px;color:#c1dfd3}main{max-width:1070px;margin:50px auto;padding:0 24px}h1,h2{font:normal 46px/1.1 Georgia;margin:12px 0 20px}h2{font-size:30px}small,label{display:block;font-weight:600;font-size:14px;margin:16px 0 7px}small{color:#487565;letter-spacing:1.6px;font-size:12px}section,aside{background:white;border:1px solid #dfe3dd;padding:27px;border-radius:15px;margin-bottom:20px}aside{background:#e5efe9;align-self:start}p{color:#506461;margin:8px 0 18px;font-size:15px}.grid{display:grid;grid-template-columns:2fr 1fr;gap:22px}button,input,select,textarea,a{font:inherit;color:inherit}input,select,textarea{width:100%;padding:12px;border:1px solid #bccbc5;border-radius:8px;background:#fff}input:disabled,textarea:disabled{background:#f6f7f5}button,.download{border:0;border-radius:8px;padding:12px 19px;background:#12675b;color:white;cursor:pointer;text-decoration:none;display:inline-block;margin:8px 6px 6px 0;font-weight:600;font-size:15px}button:hover,.download:hover{background:#174943}button:disabled{opacity:.5;cursor:wait}a{color:#12675b}hr{border:none;border-top:1px solid #c8d8d1;margin:22px 0}.note{background:#fff0d6;color:#805322;padding:12px;border-radius:8px;font-size:14px;margin:14px 0}article{border-top:1px solid #ddd;padding:16px 0}summary{cursor:pointer;font-size:14px;color:#42655c}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}#status{overflow-wrap:anywhere}#out{overflow-wrap:anywhere}.sub{background:#e6eeea;color:#174943}.sub:hover{color:white}input[type=checkbox]{width:auto} [hidden]{display:none!important}@media(max-width:720px){.grid{display:block}main{margin:25px auto;padding:0 14px}h1{font-size:36px}section,aside{padding:18px}}
-</style>
-<header><svg width="30" height="32" viewBox="0 0 30 32" fill="none" stroke="#bce6c9" stroke-width="2"><path d="M2 5l12 4 13-4v21l-13 4-12-4zM14 9v20M6 1l8 3 9-3"/></svg><b>Folio</b> Research desk<span>Local session</span></header>
-<main><small>LITERATURE REVIEW &nbsp; / &nbsp; 01</small><h1>Plan a literature search</h1>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20fill%3D%22%23f85cc4%22%2F%3E%3Cpath%20fill%3D%22%23111%22%20d%3D%22M8%206h17v5H14v4h9v5h-9v7H8z%22%2F%3E%3C%2Fsvg%3E">
+<link rel="stylesheet" href="/folio.css">
+<body class="lab-page">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-shell">
+<nav class="site-nav" aria-label="Portfolio">
+<a class="site-brand" href="https://www.fairycadmother.com/ai/" target="_blank" rel="noopener noreferrer">Rose Barfield</a>
+<a href="https://www.fairycadmother.com/ai/#one" target="_blank" rel="noopener noreferrer">Modules</a>
+<a href="https://www.fairycadmother.com/lab/" aria-current="location" target="_blank" rel="noopener noreferrer">Interactive labs</a>
+</nav></header>
+<header class="site-shell page-intro"><p class="eyebrow">Multi-agent systems · Folio</p>
+<h1>Plan a literature search</h1>
+<p>Draft research questions, approve a search plan and check the papers each agent finds.</p></header>
+<main id="main" class="site-shell lab-workspace">
 <div class="grid"><div><section>
 <label for="mode" style="margin-top:0">Search mode</label><select id="mode"><option value="demo">Offline sample</option><option value="live">Live · Groq with Ollama fallback</option><option value="local">Live · Ollama only</option></select>
 <div id="info" class="note"></div>
 <div id="credentials" hidden><label for="key">Groq API key</label><input id="key" type="password" autocomplete="off" placeholder="Or use GROQ_API_KEY"><p><a href="https://console.groq.com/keys" target="_blank" rel="noopener">Create a key ↗</a> · Held in memory for this page. Never written to reports.</p></div>
+<div id="scholarCredentials" hidden>
+<label for="scholarKey">Semantic Scholar API key (optional)</label>
+<input id="scholarKey" type="password" autocomplete="off" placeholder="Or use SEMANTIC_SCHOLAR_API_KEY">
+<p><a href="https://www.semanticscholar.org/product/api#api-key" target="_blank" rel="noopener noreferrer">Request a key ↗</a> · Leave blank for shared access. Only used for Semantic Scholar after approval. Rate limits can extend the search.</p>
+</div>
 <label for="topic">Research topic</label><textarea rows="2" maxlength="500" id="topic" placeholder="Describe your topic in English"></textarea>
-<button id="create">Draft questions →</button></section>
+<button class="primary" id="create">Draft questions →</button></section>
 <section hidden id="review"><small>02 &nbsp; / &nbsp; REVIEW</small><h2>Approve your plan</h2><p>Edit the questions or remove any outside your scope. Each question allows two automatic query revisions.</p><div id="questions"></div>
 <button class="sub" id="add">+ Add question</button>
 <label for="threshold">Minimum cosine similarity</label><input id="threshold" type="number" step=".01" min="0" max="1" value="0.40">
 <p>Higher values exclude more papers. The starting value is experimental.</p>
-<button id="run">Approve & search →</button></section>
+<button class="primary" id="run">Approve & search →</button></section>
 <div role="status" id="status"></div></div>
-<aside><small>SEARCH PROTOCOL</small><h2>How it works</h2><b>01 &nbsp; Draft a plan</b><p>Review the scope before any paper search begins.</p><b>02 &nbsp; Search and rank</b><p>Up to 10 records per query. Seek three distinct matches per question across all attempts.</p><b>03 &nbsp; Check the evidence</b><p>Inspect sources, exclusions and gaps. Save the report and audit data.</p><hr><b>Data stays on disk locally</b><p>Reports include search history and candidate metadata. No PDFs are downloaded.</p></aside></div>
+<aside><h2>How it works</h2><b><span>01</span> Draft a plan</b><p>Review the scope before any paper search begins.</p><b><span>02</span> Search and rank</b><p>Up to 10 records per query. Seek three distinct matches per question across all attempts.</p><b><span>03</span> Check the evidence</b><p>Inspect sources, exclusions and gaps. Save the report and audit data.</p><hr><b>Local reports</b><p>Reports include search history and candidate metadata. No PDFs are downloaded.</p></aside></div>
 <section id="out" hidden></section></main>
 <script>
 const $=id=>document.getElementById(id), demo=()=>$('mode').value==='demo'
@@ -25,6 +39,7 @@ let token, urls=[]
 function reset(){ $('review').hidden=$('out').hidden=true;$('status').textContent='';token=null;urls.forEach(u=>URL.revokeObjectURL(u));urls=[] }
 function mode(){
  reset();$('credentials').hidden=$('mode').value!=='live'
+ $('scholarCredentials').hidden=demo()
  $('topic').disabled=demo();$('topic').value=demo()?'Transformer models for language understanding':''
  $('info').textContent=demo()?'Practice with four fixed papers and simulated scores. Edits do not change the sample data. No network calls.':
  ($('mode').value==='live'?'Groq receives the topic, questions and selected abstracts. Without a key, Ollama is required. ':'Ollama runs locally. ')+
@@ -43,9 +58,31 @@ async function api(path,data){
  buttons.forEach(b=>b.disabled=true)
  $('status').textContent=path==='plan'?'Preparing questions…':'Searching, ranking and saving… Live runs can take several minutes.'
  try{
- let r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,mode:$('mode').value,key:$('mode').value==='live'?$('key').value:''})})
- let result=await r.json();if(!r.ok)throw Error(result.error+' '+JSON.stringify(result.log||[]))
- $('status').textContent='';return result
+ const body=JSON.stringify({...data,scholar_key:path==='run'&&!demo()?$('scholarKey').value:undefined,draft_id:path==='plan'?crypto.randomUUID():undefined,mode:$('mode').value,key:$('mode').value==='live'?$('key').value:''})
+ for(let attempt=0;attempt<2;attempt++){
+   let response,text
+   try{
+     response=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body})
+     text=await response.text()
+   }catch{
+     throw Error('Connection to Folio interrupted. Check that the Start.cmd window is open. If you restarted it, use the new browser tab.')
+   }
+   let result
+   try{result=JSON.parse(text)}catch{
+     if(path==='plan' && !attempt && response.ok){
+       $('status').textContent='Incomplete reply. Retrying the draft once…'
+       continue
+     }
+     const problem=text.trim()?'an unreadable reply':'an empty reply'
+     throw Error('Folio received '+problem+' (HTTP '+response.status+'). Restart Start.cmd and use the new tab. Your topic is still on this page.')
+   }
+   if(!response.ok || result?.error)throw Error(result?.error || 'Request failed (HTTP '+response.status+').')
+   if(path==='plan' ? !result?.token || !Array.isArray(result.questions) || !result.questions.length || !Array.isArray(result.log)
+                    : !Array.isArray(result?.report?.papers) || !Array.isArray(result.report.questions)){
+     throw Error('The reply is missing required fields. Restart Start.cmd and use the new tab.')
+   }
+   $('status').textContent='';return result
+ }
  }catch(e){$('status').textContent=e.message}
  finally{buttons.forEach(b=>b.disabled=false)}
 }
@@ -53,7 +90,7 @@ $('create').onclick=async()=>{
  reset();if(!$('topic').value.trim())return $('status').textContent='Enter a research topic.'
  let r=await api('plan',{topic:$('topic').value});if(!r)return
  token=r.token;$('questions').replaceChildren();r.questions.forEach(add);$('review').hidden=false;$('review').scrollIntoView()
- if(r.log.length)$('status').textContent='Planning model history · '+JSON.stringify(r.log)
+ if(r.log.length)$('status').textContent=r.log.filter(e=>e.model).map(e=>e.failure || (e.provider+' / '+e.model+' drafted the plan'+(e.reason?' after '+e.reason:''))).join(' → ')
 }
 $('run').onclick=async()=>{
  let questions=[...document.querySelectorAll('#questions textarea')].map(e=>e.value.trim())
@@ -67,9 +104,23 @@ $('run').onclick=async()=>{
  for(let [ext,body] of [['md',r.markdown],['json',JSON.stringify(report,null,2)]]){
  let a=node(out,'a',ext==='md'?'Download Markdown':'Download audit JSON');a.className='download';a.download='report.'+ext;a.href=URL.createObjectURL(new Blob([body],{type:'text/plain'}));urls.push(a.href)}
  node(out,'p','Check summaries against the originals. A gap here does not establish a gap in the literature.')
+ node(out,'h2','Search coverage')
+ for(let q of report.questions){
+   node(out,'b',q.id+' · '+q.status+' · '+q.matches.length+' matches')
+   node(out,'p',q.coverage_note||(report.demo?'Simulated search.':'All attempted sources responded.')).className=q.coverage_note?'note':''
+ }
+ node(out,'h2','Backup history')
+ if(!report.backups.length)node(out,'p','No backups used.')
+ for(let entry of report.backups){
+   let row=node(out,'article','')
+   node(row,'small',entry.label)
+   node(row,'b',entry.backup)
+   node(row,'p',entry.reason+'. Outcome — '+entry.outcome+'.')
+ }
  for(let q of report.questions){
  let card=node(out,'article','');node(card,'b',q.id+' · '+q.question)
  node(card,'p',q.status+' · '+q.matches.length+' matches · '+q.attempts.length+' searches').className=q.status==='Target met'?'':'note'
+ if(q.coverage_note)node(card,'p',q.coverage_note).className='note'
  for(let m of q.matches){let a=node(card,'a',m.id+'  '+m.score.toFixed(3));a.href='#'+m.id;node(card,'span','　')}
  for(let a of q.attempts){let d=node(card,'details','');node(d,'summary','Search '+a.attempt+' · '+a.terms.join(' ')+' · '+a.sources.map(s=>s.name+' '+(s.count??'failed')).join(', '));node(d,'pre',a.candidates.map(c=>c.score.toFixed(3)+' · '+c.decision+' · '+c.title).join('\n')||'No records')}
  }

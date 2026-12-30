@@ -66,6 +66,57 @@ def test_backup_and_accumulation(monkeypatch):
     assert run()["status"] == "Search incomplete"
 
 
+@pytest.mark.parametrize("failures,count,status", [
+    (2, 0, "Search incomplete"), (0, 0, "Evidence gap"), (1, 3, "Target met")
+])
+def test_partial_coverage(failures, count, status):
+    from agents import classify
+    report = sample()
+    q = report["questions"][1]
+    q["matches"] = report["questions"][0]["matches"][:count]
+    for i, attempt in enumerate(q["attempts"]):
+        source = dict(name="Semantic Scholar", errors=[dict(error=429)])
+        if i < failures:
+            source["failure"] = "RuntimeError"
+        else:
+            source["count"] = 0
+        attempt["sources"] = [dict(name="arXiv", count=0), source]
+    classify(report)
+    assert q["status"] == status
+    assert q["coverage_complete"] == (failures == 0)
+    assert len(q["coverage_issues"]) == failures
+    assert ("HTTP 429" in q["coverage_note"]) == bool(failures)
+    assert "after rate limiting" in report["backups"][-1]["outcome"]
+
+
+@pytest.mark.parametrize("delay,expected", [(None, [0, 10, 30]), ("25", [0, 25, 50]), ("120", [0])])
+def test_scholar_backoff(monkeypatch, delay, expected):
+    from io import BytesIO
+    from urllib.error import HTTPError
+    clock, calls, log = [0], [], []
+    def send(req, timeout):
+        calls.append(clock[0])
+        assert req.get_header("X-api-key") == "test-key"
+        assert not req.has_header("Authorization")
+        if len(calls) < 3:
+            raise HTTPError(req.full_url, 429, "Busy", {"Retry-After": delay}, BytesIO())
+        return BytesIO(b'{"total":0}')
+    monkeypatch.setattr(providers, "last_call", {})
+    monkeypatch.setattr(providers, "scholar_ready", 0)
+    monkeypatch.setattr(providers.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(providers.time, "sleep", lambda n: clock.__setitem__(0, clock[0] + n))
+    monkeypatch.setattr(providers, "urlopen", send)
+    if delay == "120":
+        for _ in range(2):
+            with pytest.raises(RuntimeError):
+                providers.scholar(["example"], log, "test-key")
+        assert log[-1]["error"] == "Rate limit cooldown"
+    else:
+        assert providers.scholar(["example"], log, "test-key") == ("example", [])
+    assert calls == expected
+    assert "test-key" not in json.dumps(log)
+
+
 def test_atom(monkeypatch):
     monkeypatch.setattr(providers, "request", lambda *args: b"""<feed xmlns="http://www.w3.org/2005/Atom">
     <entry><title>BERT</title><id>http://arxiv.org/abs/1810.04805v1</id><summary>Text</summary>

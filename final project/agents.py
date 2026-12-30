@@ -45,16 +45,19 @@ def terms_for(question, previous, model):
         clean = [re.sub(r'[^\w +.-]', '', t).strip() for t in terms[:3]] if isinstance(terms, list) else []
         if any(clean) and list(filter(bool, clean)) not in previous:
             return list(filter(bool, clean))
-    except (RuntimeError, ValueError, KeyError, TypeError):
-        pass
-    model.log.append(dict(warning="Keyword fallback used"))
+        reason = "The model repeated a previous query" if any(clean) else "The model returned no usable terms"
+    except (RuntimeError, ValueError, KeyError, TypeError) as error:
+        reason = "The model returned invalid search terms"
+        if isinstance(error, RuntimeError):
+            reason = model.log[-1].get("failure", "Query generation failed") if model.log else "Query generation failed"
+    model.log.append(dict(fallback="Question keywords", outcome="succeeded", reason=reason))
     words = re.findall(r"[\w-]+", question.lower())
     words = [w for w in words if w not in "how what why when which where are the does can and for in to of is do".split()] or words
     return words[:max(1, 4-len(previous))]
 
 
 class Retriever:
-    def search(self, msg, demo):
+    def search(self, msg, demo, scholar_key=""):
         if demo:
             rows = [dict(title=t, abstract=a, year="20"+code[:2], arxiv_id=code,
                          url="https://arxiv.org/abs/"+code, oa=True)
@@ -66,7 +69,12 @@ class Retriever:
             entry = dict(name=name, query=query, errors=[], time=now())
             msg["sources"].append(entry)
             try:
-                query, rows = adapter(msg["terms"], entry["errors"])
+                if name == "Semantic Scholar":
+                    entry["authenticated_request"] = bool(scholar_key)
+                if name == "Semantic Scholar" and scholar_key:
+                    query, rows = adapter(msg["terms"], entry["errors"], scholar_key)
+                else:
+                    query, rows = adapter(msg["terms"], entry["errors"])
                 entry.update(query=query, count=len(rows))
                 if rows:
                     return rows
@@ -113,8 +121,68 @@ class Processor:
         msg.update(candidates=rows, unique_matches=len(accepted), reply="inform")
 
 
+def backup_history(report):
+    """Build the same stage and attempt history for all three outputs."""
+    entries = []
+    for event in report["models"]:
+        if "fallback" not in event:
+            continue
+        entries.append(dict(question_id=event.get("question_id"), attempt=event.get("attempt"),
+                            stage=event.get("task", "planning"), paper_id=event.get("paper_id"),
+                            backup=event["fallback"], reason=event["reason"],
+                            outcome=event.get("failure", event["outcome"])))
+    for question in report["questions"]:
+        for attempt in question["attempts"]:
+            sources = attempt["sources"]
+            if len(sources) < 2:
+                continue
+            first, second = sources
+            def explain(source):
+                if "failure" not in source:
+                    recovered = " after rate limiting (HTTP 429)" if any(
+                        e["error"] == 429 for e in source.get("errors", [])) else ""
+                    return f"{source['name']} returned {source['count']} records{recovered}"
+                error = source["errors"][-1]["error"] if source["errors"] else source["failure"]
+                detail = f"HTTP {error}" if isinstance(error, int) else error
+                return f"{source['name']} failed ({detail})"
+            entries.append(dict(question_id=question["id"], attempt=attempt["attempt"],
+                                stage="retrieval", paper_id=None, backup=second["name"],
+                                reason=explain(first), outcome=explain(second)))
+    order = {"planning": 0, "query": 1, "retrieval": 2, "summary": 3}
+    entries.sort(key=lambda e: (e["question_id"] or "", e["attempt"] or 0, order[e["stage"]]))
+    for e in entries:
+        scope = [e["question_id"], f"Search {e['attempt']}" if e["attempt"] else None,
+                 e["stage"].capitalize(), e["paper_id"]]
+        e["label"] = " · ".join(filter(None, scope))
+    return entries
+
+
+def classify(report):
+    """Distinguish a completed low-yield search from interrupted coverage."""
+    for q in report["questions"]:
+        failures = []
+        for attempt in q["attempts"]:
+            for source in attempt["sources"]:
+                if "failure" not in source:
+                    continue  # Transient errors that recovered do not invalidate coverage.
+                errors = source.get("errors") or []
+                last = errors[-1]["error"] if errors else source["failure"]
+                detail = {429: "rate limited (HTTP 429)", 401: "authentication failed (HTTP 401)",
+                          403: "access denied (HTTP 403)"}.get(last, str(last))
+                failures.append(f"Search {attempt['attempt']} · {source['name']} — {detail}")
+        q["coverage_complete"] = not failures
+        q["coverage_issues"] = failures
+        met = len(q["matches"]) >= report["target"]
+        q["status"] = "Target met" if met else "Search incomplete" if failures else "Evidence gap"
+        q["coverage_note"] = ""
+        if failures:
+            note = "Partial coverage. " if met else "Source failures prevent an evidence-gap assessment. "
+            q["coverage_note"] = note + ". ".join(failures) + "."
+    report["backups"] = backup_history(report)
+
+
 class Planner:
-    def run(self, topic, questions, approved, threshold, model, log, original=None):
+    def run(self, topic, questions, approved, threshold, model, log, original=None, scholar_key=""):
         if approved is not True:
             raise PermissionError("Approval required")
         if not 0 <= threshold <= 1 or not 1 <= len(questions) <= 5 or any(
@@ -138,7 +206,7 @@ class Planner:
                 msg = dict(id=qid, question=question, attempt=i+1, terms=terms,
                            sender="Planner", receiver="Retriever", performative="request", sources=[])
                 attempts.append(msg)
-                rows = retriever.search(msg, demo)
+                rows = retriever.search(msg, demo, scholar_key)
                 processor.process(msg, rows, matches, threshold, demo)
                 if len(matches) >= 3:
                     break
@@ -158,16 +226,19 @@ class Planner:
                                 summary, method = result.strip(), "LLM"
                         except (RuntimeError, ValueError, KeyError, TypeError):
                             pass
+                        if method == "abstract excerpt":
+                            reason = next((e["failure"] for e in reversed(log[log_start:]) if "failure" in e),
+                                          "The model did not return a usable summary")
+                            log.append(dict(fallback="Abstract excerpt", outcome="succeeded", reason=reason))
                         for event in log[log_start:]:
-                            event.update(question_id=qid, task="summary", paper_id=f"P{len(report['papers'])+1}")
+                            event.update(question_id=qid, attempt=p["attempt"], task="summary", paper_id=f"P{len(report['papers'])+1}")
                     existing = dict(id=f"P{len(report['papers'])+1}", title=p["title"], url=p["url"],
                                     summary=summary, method=method, doi=p.get("doi"), arxiv_id=p.get("arxiv_id"))
                     report["papers"].append(existing)
                 p["paper_id"] = existing["id"]
-            incomplete = any(all("failure" in s for s in a["sources"]) for a in attempts)
-            status = "Target met" if len(matches) >= 3 else "Search incomplete" if incomplete else "Evidence gap"
-            report["questions"].append(dict(id=qid, question=question, attempts=attempts, status=status,
+            report["questions"].append(dict(id=qid, question=question, attempts=attempts,
                                             matches=[dict(id=p["paper_id"], score=p["score"]) for p in matches]))
+        classify(report)
         return report
 
 
@@ -175,12 +246,26 @@ class Storage:
     def save(self, report, root=Path(__file__).parent / "reports"):
         folder = root / (datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:6])
         folder.mkdir(parents=True)
+        return self.write(report, folder)
+
+    def write(self, report, folder):
         lines = ["# " + report["topic"], report["ranking"], f"Threshold {report['threshold']}",
                  "Review summaries against the originals. A search gap does not establish a gap in the literature."]
         if report["demo"]:
             lines.insert(0, "**OFFLINE DEMO · Fixed records and simulated relevance.**")
+        lines.append("## Search coverage")
+        for question in report["questions"]:
+            lines.append(f"- **{question['id']} · {question['status']}** · {len(question['matches'])} matches. "
+                         + question["coverage_note"].strip())
+        lines.append("## Backup history")
+        if not report["backups"]:
+            lines.append("No backups used.")
+        for e in report["backups"]:
+            lines.append(f"- **{e['label']}** · {e['backup']} — {e['reason']}. Outcome — {e['outcome']}.")
         for q in report["questions"]:
-            lines.extend(["## " + q["question"], q["status"] + f" · {len(q['attempts'])} searches"])
+            lines.extend(["## " + q["id"] + " · " + q["question"], q["status"] + f" · {len(q['attempts'])} searches"])
+            if q["coverage_note"]:
+                lines.append(q["coverage_note"])
             lines.extend(f"- [{m['id']}](#{m['id'].lower()}) · {m['score']:.3f}" for m in q["matches"])
         for p in report["papers"]:
             lines.extend(["### " + p["id"], f"[{p['title']}]({p['url']})", p["summary"], "_" + p["method"] + "_"])

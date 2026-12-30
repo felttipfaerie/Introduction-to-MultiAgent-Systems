@@ -17,10 +17,31 @@ Groq receives the planning topic, question text, query revisions and selected ti
 
 MiniLM runs on CPU and may fetch weights from Hugging Face on first use. Reports contain questions, queries, metadata and abstracts, including rejected records. They remain locally until you delete them. Review before sharing. No paper PDFs are requested.
 
+## Semantic Scholar access and search coverage
+
+Both live modes accept a separate optional Semantic Scholar key in the browser or via SEMANTIC_SCHOLAR_API_KEY. Request one at [Semantic Scholar](https://www.semanticscholar.org/product/api). The key goes only to Semantic Scholar after approval. The JSON records whether a key was supplied without saving it. Leave both blank for shared access.
+
+Semantic Scholar requests start at least two seconds apart. A 429 triggers up to two retries with minimum waits of 10 and 20 seconds. Longer Retry-After instructions take precedence. After repeated throttling the next query observes a 40-second cooldown. When more than 60 seconds remain, Folio skips that source and records incomplete coverage until the cooldown expires.
+
+A question below target is marked Search incomplete if any source request remained unresolved. A successful retry counts as completed. A different reformulation does not repair the missing results of an earlier query. Target met can coexist with partial coverage. Only completed low-yield searches get the Evidence gap label.
+
+## Model checks and backup history
+
+Groq uses openai/gpt-oss-120b. If Groq reports an unavailable or retired model, Folio tries openai/gpt-oss-20b before Ollama. Authentication and quota failures go directly to Ollama. Explicit Ollama mode never contacts Groq. See [Groq model retirements](https://console.groq.com/docs/deprecations).
+
+Run the normal pytest suite offline. To check both deployed model IDs and the actual JSON response contract before a demonstration, set GROQ_API_KEY privately in your environment and run:
+
+    $env:FOLIO_LIVE_TEST = "1"
+    .venv\Scripts\python.exe -m pytest -q test_groq.py -k live
+
+This sends a generic planning prompt to each model and uses your quota. Missing credentials skip these checks. A successful backup cannot mask a failed primary in these tests.
+
+The page, Markdown and JSON include backup history. Planning applies to the whole run. Each subsequent switch includes a question and attempt number. Summary entries refer to the search that first found the paper. A failed backup is shown separately from a successful one. Retries on the same service remain in the detailed JSON log.
+
 ## Implementation choices
 
 - Python standard library HTTP server and a plain HTML page keep the offline path dependency-free. The planner proposes three questions. The editable range of one to five limits prototype runtime. Approval applies to questions and subsequent query variants. The model is prompted to retain scope, which needs manual checking.
-- The planner requests short phrases. arXiv joins them with AND. Semantic Scholar receives plain text after errors or zero hits. Only confirmed open-access records with usable metadata and HTTPS links qualify. A transient call gets one retry, subject to backoff. Long rate-limit waits trigger fallback. Failed query generation uses topic words. Failed summarisation uses a labelled first-sentence excerpt.
+- The planner requests short phrases. arXiv joins them with AND. Semantic Scholar receives plain text after errors or zero hits. Only confirmed open-access records with usable metadata and HTTPS links qualify. Other transient failures get one retry, subject to backoff. Failed query generation uses topic words. Failed summarisation uses a labelled first-sentence excerpt.
 - MiniLM compares the approved question to each title and abstract using cosine similarity of unit vectors. Long abstracts can be truncated by the encoder. The question stays fixed so scores are comparable across attempts. A score of 0.40 is an experimental cutoff, not a probability.
 - A matching DOI, version-independent arXiv ID or normalised title merges records. First qualifying occurrence wins. Titles can collide and renamed versions can escape detection. Each paper counts once per question and is summarised once across questions. All eligible matches from the final batch are retained even above three.
 - The JSON protocol records question IDs, requests, replies and model activity. The Markdown groups source-linked summaries by paper ID. No automated factuality check or retraction screening is included.
@@ -52,5 +73,5 @@ python -m venv .venv
 
 Optional browser smoke test with Edge installed: install playwright in the same environment and run browser_check.py with that Python. This creates a demo report.
 
-Adapter references include [Groq](https://console.groq.com/docs/model/llama-3.3-70b-versatile), [Ollama](https://docs.ollama.com/api/chat), [arXiv](https://info.arxiv.org/help/api/user-manual.html) and [Semantic Scholar](https://www.semanticscholar.org/product/api/tutorial).
+Adapter references include [Groq](https://console.groq.com/docs/deprecations), [Ollama](https://docs.ollama.com/api/chat), [arXiv](https://info.arxiv.org/help/api/user-manual.html) and [Semantic Scholar](https://www.semanticscholar.org/product/api/tutorial).
 
