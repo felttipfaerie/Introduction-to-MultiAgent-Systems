@@ -1,0 +1,75 @@
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  background: #f3f6f7;
+  color: #172f40;
+  font: 1rem/1.55 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.wrap { width: min(840px, 92%); margin: auto }
+header { background: #122f42; color: white; padding: 18px 0 }
+header .wrap, .actions, .modes, .settings, .question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+header .wrap { justify-content: space-between }
+header span { color: #c8dce2; font-size: .9rem }
+main { padding: 24px 0 60px }
+form, section {
+  background: white;
+  padding: clamp(18px, 4vw, 36px);
+  border: 1px solid #d5e0e5;
+  border-radius: 12px;
+  margin-bottom: 20px;
+}
+h1, h2, h3 { margin: 0 0 16px; line-height: 1.25 }
+h1 { font-size: clamp(1.6rem, 4vw, 2rem) }
+h2 { font-size: 1.5rem }
+h3 { font-size: 1.18rem }
+fieldset { padding: 0; border: 0; min-width: 0; margin: 0 }
+legend, label, summary { font-weight: 600 }
+.modes label { padding: 10px 0; cursor: pointer }
+input[type=radio] { accent-color: #006c62; width: 18px; height: 18px; vertical-align: middle }
+input, textarea, button { font: inherit; color: inherit }
+textarea, input:not([type=radio]) {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid #8095a1;
+  padding: 10px;
+  display: block;
+  margin: 6px 0 16px;
+  font-weight: 400;
+}
+textarea { resize: vertical }
+textarea[readonly] { background: #f4f7f8 }
+button, .actions a {
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: #00675d;
+  border: 1px solid #00675d;
+  color: white;
+  text-decoration: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:hover, .actions a:hover { background: #004e47 }
+button:disabled { opacity: .6; cursor: wait }
+.secondary { background: white; color: #005e55 }
+.secondary:hover { color: white }
+.settings { margin-top: 20px; align-items: stretch }
+.settings label, .question label { flex: 1 1 220px }
+small { color: #445e6f; display: block; font-size: .9rem; font-weight: 400 }
+p { color: #344e5f }
+a, summary { color: #00655c; cursor: pointer }
+summary { padding: 10px 0 }
+:focus-visible { outline: 3px solid #ad4511; outline-offset: 3px }
+article { border-top: 1px solid #c7d7de; padding: 24px 0 }
+.paper { border-left: 3px solid #83b9b1; padding-left: 18px; margin: 24px 0 }
+.paper a { font-weight: 650 }
+.gap, #error { color: #933f0b; font-weight: 600 }
+@media (max-width: 540px) {
+  .question { display: block; margin-bottom: 20px }
+  .actions { align-items: stretch; flex-direction: column; text-align: center }
+}

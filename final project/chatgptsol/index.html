@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="session" content="SESSION_TOKEN">
+  <title>Research assistant</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap"><strong>Research assistant</strong><span>Local workspace</span></div></header>
+<main class="wrap">
+  <form id="setup">
+    <h1>Plan a literature search</h1>
+    <fieldset id="inputs">
+      <legend>Search mode</legend>
+      <div class="modes">
+        <label><input type="radio" name="mode" value="demo" checked> Offline demo</label>
+        <label><input type="radio" name="mode" value="live"> Live search</label>
+      </div>
+      <p id="notice"></p>
+      <label for="topic">Research topic</label>
+      <textarea id="topic" rows="2" required maxlength="500"></textarea>
+      <div id="credential" hidden>
+        <label for="key">Groq API key <small>Optional with GROQ_API_KEY or local Ollama</small></label>
+        <input id="key" type="password" autocomplete="off" placeholder="Session only">
+        <label for="scholar-key">Semantic Scholar API key <small>Optional. Anonymous requests share a rate limit.</small></label>
+        <input id="scholar-key" type="password" autocomplete="off" placeholder="Session only">
+        <small id="scholar-note" hidden>Restart Start.cmd to enable the Semantic Scholar key.</small>
+      </div>
+      <button id="propose">Suggest questions</button>
+    </fieldset>
+  </form>
+  <form id="plan" hidden>
+    <h2 tabindex="-1">Review the plan</h2>
+    <p>Edit the questions to match your scope. The Planner can rephrase a question twice if fewer than three distinct papers qualify.</p>
+    <fieldset id="review">
+      <div id="questions"></div>
+      <button type="button" class="secondary" id="add">Add question</button>
+      <div class="settings">
+        <label>Cosine similarity cutoff<input id="cutoff" type="number" step="0.01" value="0.40" min="-1" max="1" required></label>
+        <label>Records per source per attempt<input id="limit" type="number" value="10" min="1" max="100" required></label>
+      </div>
+      <p>Each title and abstract is scored against the approved question. Scores at or above the cutoff qualify.</p>
+      <button id="approve">Approve plan and search</button>
+    </fieldset>
+  </form>
+  <section id="progress" hidden>
+    <h2 tabindex="-1">Search progress</h2>
+    <p role="status" id="status"></p>
+    <details><summary>Agent activity</summary><ol id="log"></ol></details>
+  </section>
+  <p id="error" role="alert" tabindex="-1"></p>
+  <button type="button" id="reconnect" hidden>Reconnect</button>
+  <section id="results" hidden>
+    <h2 tabindex="-1">Research report</h2>
+    <p id="saved"></p>
+    <div class="actions"><a id="md">Download Markdown</a><a id="json">Download JSON</a>
+      <button class="secondary" id="restart">New search</button></div>
+    <p>Check each summary against its source. A gap means this search found fewer than three qualifying papers. Other literature may exist.</p>
+    <div id="report"></div>
+  </section>
+</main>
+</body>
+</html>
