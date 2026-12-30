@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from agents import Plan, Planner
+from benchmark import compare
 from providers import Providers, ROOT, TOPIC
 
 OUTPUT = ROOT / "reports"
@@ -52,7 +53,10 @@ def worker(job, data):
             result = providers.plan(data["topic"], job["events"].append)
         else:
             plan = approved(data)
-            result = Planner(providers, OUTPUT).run(plan, job["events"].append)
+            if data.get("compare"):
+                result = compare(plan, providers, OUTPUT, job["events"].append)
+            else:
+                result = Planner(providers, OUTPUT).run(plan, job["events"].append)
         job.update(result=result, done=True)
     except (RuntimeError, ValueError, OSError) as exc:
         job.update(error=str(exc), done=True)
@@ -65,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(content, dict):
             content = json.dumps(content, ensure_ascii=False).encode()
         self.send_response(status)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime if mime == "application/pdf" else mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -91,14 +95,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send((ROOT / self.path[1:]).read_bytes(), mime)
         if self.path == "/config":
             return self.send({"topic": TOPIC, "app": "chatgptsol", "scholar_key_supported": True,
-                              "screening_supported": True, "sources": list(Providers(False).sources)})
+                              "screening_supported": True, "comparison_supported": True,
+                              "sources": list(Providers(False).sources)})
         parts = self.path.split("/")
-        if len(parts) == 4 and parts[1] == "reports" and parts[3] in ("report.md", "report.json"):
+        downloads = {"report.md": "text/plain", "report.json": "application/json",
+                     "comparison.pdf": "application/pdf", "comparison.json": "application/json"}
+        if len(parts) == 4 and parts[1] == "reports" and parts[3] in downloads:
             run_id, filename = parts[2:]
             if len(run_id) == 12 and all(c in "0123456789abcdef" for c in run_id):
                 file = OUTPUT / run_id / filename
                 if file.is_file():
-                    return self.send(file.read_bytes(), "text/plain", filename=filename)
+                    return self.send(file.read_bytes(), downloads[filename], filename=filename)
         self.send_error(404)
 
     def do_POST(self):
@@ -123,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get("approved") is not True:
                     return self.send({"error": "Approval required."}, status=400)
                 approved(data)
+                if not isinstance(data.get("compare", False), bool) or (data["demo"] and data.get("compare")):
+                    raise ValueError("Model comparison requires a live search.")
             with lock:
                 if any(not item["done"] for item in jobs.values()):
                     return self.send({"error": "Another run is active. Wait for it to finish."}, status=409)
@@ -172,7 +181,8 @@ def main():
         except (OSError, ValueError):
             config = {}
         if isinstance(config, dict) and config.get("app") == "chatgptsol":
-            if config.get("screening_supported") is True and config.get("sources") == list(Providers(False).sources):
+            if (config.get("screening_supported") is True and config.get("comparison_supported") is True
+                    and config.get("sources") == list(Providers(False).sources)):
                 open_window(url)
                 return
             print("An older server is still running. Opening the updated app at a new address.", flush=True)

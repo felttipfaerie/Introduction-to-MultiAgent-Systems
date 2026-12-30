@@ -31,7 +31,10 @@
         <label for="openalex-key">OpenAlex API key <small>Optional. Free keys increase your daily allowance.</small></label>
         <input id="openalex-key" type="password" autocomplete="off" placeholder="Session only">
       </div>
-      <button id="propose">Suggest questions</button>
+      <div class="actions">
+        <button id="propose">Suggest questions</button>
+        <button type="button" class="secondary" id="manual" hidden>Enter my own question</button>
+      </div>
     </fieldset>
   </form>
   <form id="plan" hidden>
@@ -50,6 +53,10 @@
         <label>Records per source per attempt<input id="limit" type="number" value="10" min="1" max="100" required></label>
       </div>
       <p>Each title and abstract is scored against the approved question. Papers must reach the cutoff.</p>
+      <div id="comparison" hidden>
+        <label><input id="compare" type="checkbox"> Compare Groq GPT-OSS 120B and Ollama Llama 3.2 3B</label>
+        <p>Both models screen the same papers and summarise every paper accepted by either. Requires a Groq key and running Ollama. Each model uses its own results, with no fallback.</p>
+      </div>
       <button id="approve">Approve plan and search</button>
     </fieldset>
   </form>
@@ -63,9 +70,10 @@
   <section id="results" hidden>
     <h2 tabindex="-1">Research report</h2>
     <p id="saved"></p>
-    <div class="actions"><a id="md">Download Markdown</a><a id="json">Download JSON</a>
+    <div class="actions"><a id="pdf" hidden>Download comparison PDF</a>
+      <a id="md">Download Markdown</a><a id="json">Download JSON</a>
       <button class="secondary" id="restart">New search</button></div>
-    <p>Check each summary against its source. A gap means this search found fewer than three qualifying papers. Other literature may exist.</p>
+    <p id="report-note">Check each summary against its source. A gap means this search found fewer than three qualifying papers. Other literature may exist.</p>
     <div id="report"></div>
   </section>
 </main>

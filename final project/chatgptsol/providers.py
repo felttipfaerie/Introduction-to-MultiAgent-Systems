@@ -27,9 +27,12 @@ ROOT = Path(__file__).resolve().parent
 
 
 class Providers:
-    def __init__(self, demo, key="", scholar_key="", openalex_key=""):
+    def __init__(self, demo, key="", scholar_key="", openalex_key="", *, only_model=None):
+        if only_model not in (None, GROQ_MODEL, LOCAL_MODEL):
+            raise ValueError("Unknown model.")
+        self.only_model = only_model
         self.demo = demo
-        self.key = key.strip() or os.getenv("GROQ_API_KEY", "")
+        self.key = key.strip() or os.getenv("GROQ_API_KEY", "").strip()
         self.scholar_key = scholar_key.strip() or os.getenv("SEMANTIC_SCHOLAR_API_KEY", "").strip()
         self.openalex_key = openalex_key.strip() or os.getenv("OPENALEX_API_KEY", "").strip()
         self.retry_at = {}
@@ -69,13 +72,15 @@ class Providers:
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
         ]
         failures = []
-        for remote in (True, False):
+        choices = (True, False) if not self.only_model else (self.only_model == GROQ_MODEL,)
+        for remote in choices:
             if remote and not self.key:
                 failures.append("Groq · No API key supplied")
                 log("No Groq key. Using local Ollama.")
                 continue
             model = GROQ_MODEL if remote else LOCAL_MODEL
             log("Requesting " + model)
+            timeout = 40 if remote else 180
 
             def call():
                 body = {"model": model, "messages": messages, "stream": False}
@@ -86,7 +91,9 @@ class Providers:
                     content = json.loads(reply)["choices"][0]["message"]["content"]
                 else:
                     body["format"] = "json"
-                    reply = sources.request("http://127.0.0.1:11434/api/chat", body)
+                    if self.only_model:
+                        body["options"] = {"num_ctx": 8192, "num_predict": 1200}
+                    reply = sources.request("http://127.0.0.1:11434/api/chat", body, timeout=timeout)
                     content = json.loads(reply)["message"]["content"]
                 values = json.loads(content)[field]
                 if not isinstance(values, list) or len(values) != count:
@@ -98,7 +105,7 @@ class Providers:
                 return [v.strip() for v in values]
 
             try:
-                return sources.retry(call, log, local=not remote), model
+                return sources.retry(call, log, local=not remote, timeout=timeout), model
             except RuntimeError as error:
                 service = "Groq" if remote else "Ollama"
                 failures.append(f"{service} · {error}")
@@ -153,6 +160,8 @@ class Providers:
                 "checks", len(criteria), log,
                 lambda items: screening.validated_checks(criteria, abstract, items))
         except RuntimeError as error:
+            if self.only_model:
+                raise
             log(f"Screening unavailable · {error}. Using local checks.")
             self.local_available = False
             return local, "Local checks"
@@ -180,4 +189,6 @@ class Providers:
                 {"title": paper["title"], "abstract": abstract[:5500]}, "summary", 1, log)
             return values[0], model
         except RuntimeError:
+            if self.only_model:
+                raise
             return re.split(r"(?<=[.!?])\s+", abstract, maxsplit=1)[0], "Abstract excerpt (LLM unavailable)"

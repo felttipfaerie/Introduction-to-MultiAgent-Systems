@@ -15,12 +15,12 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
 
-def request(url, payload=None, headers=None, *, response_headers=None):
+def request(url, payload=None, headers=None, *, response_headers=None, timeout=40):
     data = json.dumps(payload).encode() if payload is not None else None
     headers = {"User-Agent": "ResearchAssistant/0.1 (local research prototype)", **(headers or {})}
     if data:
         headers["Content-Type"] = "application/json"
-    with urlopen(Request(url, data, headers), timeout=40) as response:
+    with urlopen(Request(url, data, headers), timeout=timeout) as response:
         if response_headers is not None:
             response_headers.update((key.lower(), value) for key, value in response.headers.items())
         return response.read()
@@ -44,7 +44,7 @@ def retry_after(headers):
     return 0
 
 
-def retry(call, log, rate_delay=4, *, local=False):
+def retry(call, log, rate_delay=4, *, local=False, timeout=40):
     for attempt in range(2):
         try:
             return call()
@@ -63,7 +63,9 @@ def retry(call, log, rate_delay=4, *, local=False):
                 explanation = messages.get(status, "Service temporarily unavailable" if status >= 500 else "Request failed")
                 reason = f"{explanation} (HTTP {status})"
             elif isinstance(cause, TimeoutError):
-                reason = "The service did not respond within 40 seconds"
+                reason = f"The service did not respond within {timeout} seconds"
+                if local:
+                    raise RuntimeError(reason) from error
             elif isinstance(cause, ConnectionRefusedError):
                 reason = "Connection refused. Check that the service is running"
                 if local:

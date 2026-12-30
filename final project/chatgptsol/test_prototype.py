@@ -495,7 +495,7 @@ def test_groq_daily_reset_and_unavailable_ollama(monkeypatch):
 
     calls = []
 
-    def request(url, payload, headers=None, response_headers=None):
+    def request(url, payload, headers=None, response_headers=None, **kwargs):
         calls.append(url)
         if headers:
             response_headers.update({"x-ratelimit-remaining-requests": "0",

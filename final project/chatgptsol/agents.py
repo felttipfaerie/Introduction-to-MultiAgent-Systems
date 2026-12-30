@@ -105,7 +105,7 @@ class Processor:
     def __init__(self, providers):
         self.providers = providers
 
-    def filter(self, question, cutoff, log):
+    def prepare(self, question):
         seen = {}
         candidates = []
         for number, row in enumerate(question["records"], 1):
@@ -139,24 +139,31 @@ class Processor:
             scores = ranking.rank(question["approved"], fresh)
             for row, score in zip(fresh, scores, strict=True):
                 row["score"] = score
-        for row in fresh:
-            criteria = question["criteria"]
-            if criteria:
-                log("Processor", "request", "Checking eligibility · " + row["title"])
-                row["checks"], row["screening_method"] = self.providers.screen(
-                    row, criteria, lambda msg: log("Processor", "inform", msg), question["approved"])
-            statuses = {c["status"] for c in row.get("checks", [])}
-            if screening.EXCLUDED in statuses:
-                row["decision"] = "Excluded by criteria"
-            elif screening.UNCLEAR in statuses:
-                row["decision"] = "Needs review"
-            else:
-                row["decision"] = "Included" if row["score"] >= cutoff else "Below cutoff"
-            log("Processor", "tell", f'{row["id"]} · {row["decision"]} · {row["score"]:.3f}')
         originals = {row["id"]: row for row in candidates}
         for row in question["records"]:
             if row.get("duplicate_of"):
                 row["score"] = originals[row["duplicate_of"]]["score"]
+        return candidates, fresh
+
+    def evaluate(self, question, row, cutoff, log):
+        criteria = question["criteria"]
+        if criteria:
+            log("Processor", "request", "Checking eligibility · " + row["title"])
+            row["checks"], row["screening_method"] = self.providers.screen(
+                row, criteria, lambda msg: log("Processor", "inform", msg), question["approved"])
+        statuses = {c["status"] for c in row.get("checks", [])}
+        if screening.EXCLUDED in statuses:
+            row["decision"] = "Excluded by criteria"
+        elif screening.UNCLEAR in statuses:
+            row["decision"] = "Needs review"
+        else:
+            row["decision"] = "Included" if row["score"] >= cutoff else "Below cutoff"
+        log("Processor", "tell", f'{row["id"]} · {row["decision"]} · {row["score"]:.3f}')
+
+    def filter(self, question, cutoff, log):
+        candidates, fresh = self.prepare(question)
+        for row in fresh:
+            self.evaluate(question, row, cutoff, log)
         papers = sorted((r for r in candidates if r["decision"] == "Included"),
                         key=lambda r: r["score"], reverse=True)
         log("Processor", "tell", f"{len(papers)} distinct papers meet the search requirements")

@@ -31,7 +31,7 @@ The Retriever starts independent searches together for each approved question, t
 
 A 429 means a rate limit was reached. The app honours Retry-After, including HTTP dates, and defers waits longer than one minute. Semantic Scholar has a 15-second minimum retry delay. Other services have a four-second default. A second consecutive 429 within a minute pauses that source for at least 60 seconds across the app, key checker and comparison. The report distinguishes failed, deferred, empty and reused searches. If a rephrase produces the same query for a source within a question, the app reuses its earlier successful response, even if it was empty. A new question or run starts fresh. Restart Start.cmd after updating the server code.
 
-For local inference, run Ollama with the llama3.2 model installed. A refused local connection stops that attempt immediately. If Groq has a long quota pause, the app shows the estimated reset in local time. Groq's daily request limit applies across the organisation. Check the [Groq limits page](https://console.groq.com/settings/limits) for your allocation. The app tries Ollama when Groq is unavailable or no key is set. All search services still receive search terms. If both models fail during planning, the app stops before retrieval. If summarisation fails, the report labels the abstract excerpt. If rephrasing fails, the Planner expands the approved search alternatives and records the failure.
+For local inference, run Ollama with the llama3.2 model installed. A refused local connection stops that attempt immediately. Ollama has a 180-second inference timeout to allow for a cold start. A local timeout does not trigger a second request. If Groq has a long quota pause, the app shows the estimated reset in local time. Groq's daily request limit applies across the organisation. Check the [Groq limits page](https://console.groq.com/settings/limits) for your allocation. The app tries Ollama when Groq is unavailable or no key is set. All search services still receive search terms. If both models fail during planning, the app stops before retrieval. If summarisation fails, the report labels the abstract excerpt. If rephrasing fails, the Planner expands the approved search alternatives and records the failure.
 
 Review the three editable requirements for each question. They cover the population or setting, exposure or method, and outcome. Separate alternatives within a requirement with |. If you edit a question, check its requirements again before approving the search.
 
@@ -61,6 +61,53 @@ python -m venv .venv
 .venv/Scripts/python -c "from huggingface_hub import snapshot_download; snapshot_download('sentence-transformers/all-MiniLM-L6-v2', local_dir='model', allow_patterns=['*.json','*.txt','model.safetensors'])"
 .venv/Scripts/python -m pytest -q
 ```
+
+## Compare Groq and Ollama on the same papers
+
+Use **Start.cmd** on the feature/model-benchmark branch. Close the previous
+server window first, or use the new address printed by the launcher.
+For one-time setup on a new Windows machine, **Setup benchmark.cmd** offers
+to install Ollama, download the default Llama 3.2 3B model, check local
+inference and open the app. It needs about 6 GB of space. For manual setup,
+install [Ollama for Windows](https://ollama.com/download/windows), start it,
+run `ollama pull llama3.2` and install the requirements above.
+
+1. Choose **Live search**. Enter the Groq key and any search keys in the
+   session fields, or use the existing environment variables.
+2. Enter a topic and choose **Suggest questions**, or enter the exact
+   question and choose **Enter my own question** to skip the planning call.
+   Fill the three criteria. For a first test, try *How does quantization change
+   inference latency in large language models?* with *large language models |
+   LLMs*, *quantization | quantisation* and *inference latency | inference speed*.
+3. Review the sources, cutoff and limit. Tick **Compare Groq GPT-OSS 120B
+   and Ollama Llama 3.2 3B** and select **Approve and compare models**.
+   The comparison checks the local model before paper retrieval. Keep the
+   server open until both downloads appear. The results are also saved in
+   `reports/<run ID>/comparison.pdf` and `comparison.json`.
+
+Each question uses one shared retrieval and MiniLM ranking. If either model
+has fewer than three qualifying papers, the same approved concepts expand for
+both, up to three attempts. Both models start each screening batch together.
+For each paper accepted by either, both write a summary. This includes
+summaries for papers a model rejected, so the two summaries can be compared.
+The original search workflow remains available with the checkbox clear.
+
+The PDF shows timings, linked titles, screening decisions, paired summaries,
+counts, search queries and any errors. The JSON adds raw records, source
+statuses, batch timestamps, checks and quotations. Model time includes quota
+waits and retries. The wall time includes shared search and MiniLM, excluding
+question planning, the local readiness check and report generation. The app
+never substitutes another model or an extract. If a model fails, the PDF
+identifies the partial run. An empty search or shared rule-based rejection
+provides no paired model evidence. Agreement measures consistency. Compare
+the summaries and accepted papers against the linked sources to judge quality.
+
+The comparison can use one Groq request per screened candidate and one per
+paper accepted by either model, plus any planning and retries. Start with one
+question and a modest record limit to keep within the daily allowance. With
+three sources, a limit of 5 and three attempts, up to 45 records can be
+retrieved and up to 90 model requests made before retries and planning.
+Duplicates and local exclusions reduce that number.
 
 ## Compare the three providers
 

@@ -14,7 +14,9 @@ function node(tag, text, parent) {
 function changeMode() {
   el("topic").readOnly = demo();
   el("topic").value = demo() ? sampleTopic : "";
-  el("credential").hidden = demo();
+  el("credential").hidden = el("manual").hidden = demo();
+  el("compare").checked = false;
+  el("approve").textContent = "Approve plan and search";
   el("notice").textContent = demo()
     ? "Try a fixed set of 12 arXiv papers. The demo uses local MiniLM scores, prepared questions and abstract excerpts. Each attempt reuses the sample."
     : "Groq receives the topic and candidate abstracts for screening when a key is available. Ollama can run locally. Only the sources you select receive search terms after approval.";
@@ -162,11 +164,7 @@ async function submit(path, details) {
   const result = await run(path, details);
   if (!result) return;
   if (path === "/plan") {
-    el("questions").replaceChildren();
-    result.forEach(addQuestion);
-    el("criteria-help").hidden = el("sources").hidden = demo();
-    el("plan").hidden = false;
-    el("plan").querySelector("h2").focus();
+    review(result);
     return;
   }
   el("setup").hidden = el("plan").hidden = true;
@@ -178,6 +176,26 @@ async function submit(path, details) {
   el("results").querySelector("h2").focus();
 }
 
+function review(questions) {
+  el("questions").replaceChildren();
+  questions.forEach(addQuestion);
+  el("criteria-help").hidden = el("sources").hidden = el("comparison").hidden = demo();
+  el("plan").hidden = false;
+  el("plan").querySelector("h2").focus();
+}
+
+el("manual").onclick = () => {
+  if (!el("topic").value.trim()) {
+    el("topic").focus();
+    showError("Enter a research topic first.");
+    return;
+  }
+  el("error").textContent = "";
+  review([el("topic").value.trim()]);
+};
+el("compare").onchange = () => {
+  el("approve").textContent = el("compare").checked ? "Approve and compare models" : "Approve plan and search";
+};
 el("reconnect").onclick = () => submit(pending.path);
 el("setup").onsubmit = event => {
   event.preventDefault();
@@ -187,7 +205,7 @@ el("add").onclick = () => addQuestion();
 el("plan").onsubmit = event => {
   event.preventDefault();
   submit("/approve", {
-    approved: true, questions: Array.from(document.querySelectorAll(".question textarea"), f => f.value),
+    approved: true, compare: !demo() && el("compare").checked, questions: Array.from(document.querySelectorAll(".question textarea"), f => f.value),
     sources: demo() ? [] : Array.from(document.querySelectorAll("#source-options input:checked"), input => input.value),
     criteria: Array.from(document.querySelectorAll(".criteria"), group =>
       Array.from(group.querySelectorAll("input"), input => input.value)),
@@ -205,8 +223,39 @@ function showChecks(paper, question, parent) {
   node("small", "Screening · " + paper.screening_method, parent);
 }
 
+function renderComparison(report, folder) {
+  const metrics = report.metrics;
+  el("results").querySelector("h2").textContent = report.incomplete ? "Incomplete comparison" : "Model comparison";
+  el("saved").textContent = "Verified files saved in " + folder;
+  el("md").hidden = el("report-note").hidden = true;
+  el("pdf").hidden = false;
+  el("pdf").href = folder + "comparison.pdf";
+  el("json").href = folder + "comparison.json";
+  const section = el("report");
+  node("h3", report.topic, section);
+  node("p", metrics.retrieved + " records retrieved · " + metrics.candidates + " scorable candidates · " +
+    report.wall_seconds.toFixed(2) + " s elapsed", section);
+  for (const [model, label] of Object.entries(report.labels)) {
+    const stats = metrics.models[model];
+    node("h3", label, section);
+    node("p", stats.distinct + " distinct qualifying papers · " + stats.summaries + " summaries · " +
+      (stats.screen_seconds + stats.summary_seconds).toFixed(2) + " s model time", section);
+  }
+  for (const failure of metrics.failures) node("p", failure, section).className = "gap";
+  if (!metrics.paired) node("p", "No paired decisions. Check the paper searches in the PDF.", section).className = "gap";
+  else node("p", metrics.agreed + " of " + metrics.paired + " model decisions matched. Both included " +
+    metrics.both + " papers across questions.", section);
+  el("progress").hidden = false;
+  el("progress").querySelector("h2").textContent = "Run log";
+  el("status").textContent = "Storage verified both files.";
+}
+
 function render(report) {
   const folder = "reports/" + report.run_id + "/";
+  if (report.metrics) {
+    renderComparison(report, folder);
+    return;
+  }
   el("saved").textContent = (report.demo ? "Offline sample" : "Live search") +
     " · Cutoff " + report.cutoff + " · Verified files saved in " + folder;
   el("md").href = folder + "report.md";
@@ -298,7 +347,7 @@ request("/config").then(config => {
     box.value = name;
     label.append(" " + name);
   }
-  if (!config.screening_supported || !config.sources) {
+  if (!config.screening_supported || !config.sources || !config.comparison_supported) {
     el("inputs").disabled = true;
     showError("This tab is connected to an older server. Run Start.cmd, keep its console open and use the new window or the address shown in the console.");
   }

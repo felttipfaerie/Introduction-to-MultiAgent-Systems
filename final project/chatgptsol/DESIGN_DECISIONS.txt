@@ -934,6 +934,58 @@ GROQ_API_KEY environment variable. Live searches still contact the selected
 sources and Groq remains subject to its account limits. No deployment or
 application change was required.
 
+27  Side-by-side model benchmark
+--------------------------------
+Date 30 December 2026
+
+[Rose] Rose asked to push the existing work, create a new branch and prepare
+a full comparison of Ollama Llama 3.2 3B and Groq GPT-OSS 120B. She requested
+the same question, query and timing, a PDF with papers, titles, summaries
+and find counts, and readiness for the Groq reset the following day.
+
+[ChatGPT] Pushed main through 5c48ec9 and feature/source-comparison through
+741b960 before creating feature/model-benchmark. The comparison is an
+optional live workflow. It uses the existing approval gate and permits
+manual questions to avoid spending a planning call. It compares screening
+and summarisation, with a single approved plan, retrieval and MiniLM score
+per candidate. If either model falls short of three papers, both receive
+the same expanded search, up to three attempts. This replaces independent
+rephrasing in the comparison to keep the inputs matched.
+
+[ChatGPT] The two workers start each batch together. Both summarise the
+union of accepted papers so the same titles can be compared even when
+inclusion differs. Model switching and abstract excerpts are disabled for
+this test. Failures are visible in partial reports. Shared local exclusions
+are excluded from model agreement. Counts describe question-paper pairs
+and separately deduplicated papers. Agreement alone cannot establish
+accuracy. The PDF contains linked titles, paired decisions and summaries,
+query details, counts and timings. JSON retains the evidence, messages and
+timestamps. Both are verified and saved in a local run folder. ReportLab
+and pypdf are new dependencies. The regular workflow retains its existing
+Markdown and JSON files and fallback behaviour.
+
+[Combined] ChatGPT asked about installing the local model and Rose chose
+installation and testing now. This supersedes the deferral in entry 20.
+Installed Ollama 0.40.26 using Windows Package Manager and downloaded
+llama3.2:latest, verified as the 3B model. Added a one-time Windows setup
+launcher. A real screening request timed out twice at 40 seconds while
+the model loaded. ChatGPT increased the Ollama inference timeout to 180
+seconds and stopped automatic timeout retries to avoid duplicate work.
+The subsequent local check on the saved DistilBERT example returned three
+matching quotations and a summary. This single check is not a quality
+benchmark.
+
+[ChatGPT] All 59 tests passed. The browser comparison, paired prompts,
+failure handling, empty results and PDF downloads were tested using
+simulated replies. The PDF was rendered and visually inspected. The live
+local app detected Llama and displayed the comparison button. No live Groq
+or search call was made for this work. The paired live results remain open
+until Rose runs the comparison after the quota reset.
+
+References https://docs.ollama.com/windows
+           https://ollama.com/library/llama3.2
+           https://docs.ollama.com/api/tags
+
 Next entry template
 -------------------
 Date and topic
