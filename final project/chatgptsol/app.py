@@ -153,8 +153,10 @@ def main():
         except (OSError, ValueError):
             config = {}
         if isinstance(config, dict) and config.get("app") == "chatgptsol":
-            open_window(url)
-            return
+            if config.get("screening_supported") is True:
+                open_window(url)
+                return
+            print("An older server is still running. Opening the updated app at a new address.", flush=True)
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         url = f"http://127.0.0.1:{server.server_port}/"
     with server:

@@ -287,6 +287,6 @@ request("/config").then(config => {
   el("inputs").disabled = false;
   if (!config.screening_supported) {
     el("inputs").disabled = true;
-    showError("Restart Start.cmd to use the updated eligibility checks.");
+    showError("This tab is connected to an older server. Run Start.cmd, keep its console open and use the new window or the address shown in the console.");
   }
 }).catch(error => showError("Loading the workspace · " + error.message));
