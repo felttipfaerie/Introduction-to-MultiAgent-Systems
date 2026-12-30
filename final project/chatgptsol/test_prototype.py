@@ -61,6 +61,12 @@ def test_two_sources_and_duplicates(monkeypatch, tmp_path):
     assert all(r["decision"] == "Duplicate" for r in q["records"][1:])
 
 
+def test_local_server_rejects_duplicate_listener():
+    with app.LocalServer(("127.0.0.1", 0), app.Handler) as server:
+        with pytest.raises(OSError):
+            app.LocalServer(server.server_address, app.Handler)
+
+
 def test_source_selection_and_duration(tmp_path, monkeypatch):
     from agents import Retriever
     data = {"topic": "Learning", "questions": ["Learning?"], "criteria": [["students", "coding", "feedback"]],

@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import secrets
+import socket
 import threading
 import webbrowser
 import subprocess
@@ -148,11 +149,22 @@ def open_window(url):
         print("Copy the address above into your browser.", flush=True)
 
 
+class LocalServer(ThreadingHTTPServer):
+    """Make an occupied port detectable before trying to reuse an existing app."""
+    allow_reuse_address = False
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main():
     address = ("127.0.0.1", 8765)
     url = "http://127.0.0.1:8765/"
     try:
-        server = ThreadingHTTPServer(address, Handler)
+        server = LocalServer(address, Handler)
     except OSError:
         try:
             with urlopen(url + "config", timeout=2) as response:
@@ -164,7 +176,7 @@ def main():
                 open_window(url)
                 return
             print("An older server is still running. Opening the updated app at a new address.", flush=True)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server = LocalServer(("127.0.0.1", 0), Handler)
         url = f"http://127.0.0.1:{server.server_port}/"
     with server:
         print("Keep this window open while you work. Close it to stop the server.", flush=True)
