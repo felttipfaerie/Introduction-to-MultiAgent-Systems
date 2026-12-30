@@ -31,9 +31,11 @@ h3 { font-size: 1.18rem }
 fieldset { padding: 0; border: 0; min-width: 0; margin: 0 }
 legend, label, summary { font-weight: 600 }
 .modes label { padding: 10px 0; cursor: pointer }
-input[type=radio] { accent-color: #006c62; width: 18px; height: 18px; vertical-align: middle }
+#source-options { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 10px 0 18px }
+#source-options label { cursor: pointer; padding: 6px 0 }
+input[type=radio], input[type=checkbox] { accent-color: #006c62; width: 18px; height: 18px; vertical-align: middle }
 input, textarea, button { font: inherit; color: inherit }
-textarea, input:not([type=radio]) {
+textarea, input:not([type=radio]):not([type=checkbox]) {
   width: 100%;
   border-radius: 6px;
   border: 1px solid #8095a1;

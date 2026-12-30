@@ -17,7 +17,7 @@ function changeMode() {
   el("credential").hidden = demo();
   el("notice").textContent = demo()
     ? "Try a fixed set of 12 arXiv papers. The demo uses local MiniLM scores, prepared questions and abstract excerpts. Each attempt reuses the sample."
-    : "Groq receives the topic and candidate abstracts for screening when a key is available. Ollama can run locally. arXiv, Semantic Scholar and PubMed receive search terms after approval.";
+    : "Groq receives the topic and candidate abstracts for screening when a key is available. Ollama can run locally. Only the sources you select receive search terms after approval.";
 }
 
 function addQuestion(item = "") {
@@ -120,7 +120,8 @@ async function run(path, details) {
     if (!resume) {
       const {id} = await request(path, {
         topic: el("topic").value.trim(), demo: demo(), key: demo() ? "" : el("key").value,
-        scholar_key: path === "/approve" && !demo() ? el("scholar-key").value : "", ...details
+        scholar_key: path === "/approve" && !demo() ? el("scholar-key").value : "",
+        openalex_key: path === "/approve" && !demo() ? el("openalex-key").value : "", ...details
       });
       pending = {id, path, count: 0};
     }
@@ -163,7 +164,7 @@ async function submit(path, details) {
   if (path === "/plan") {
     el("questions").replaceChildren();
     result.forEach(addQuestion);
-    el("criteria-help").hidden = demo();
+    el("criteria-help").hidden = el("sources").hidden = demo();
     el("plan").hidden = false;
     el("plan").querySelector("h2").focus();
     return;
@@ -171,6 +172,7 @@ async function submit(path, details) {
   el("setup").hidden = el("plan").hidden = true;
   el("key").value = "";
   el("scholar-key").value = "";
+  el("openalex-key").value = "";
   el("results").hidden = false;
   render(result);
   el("results").querySelector("h2").focus();
@@ -186,6 +188,7 @@ el("plan").onsubmit = event => {
   event.preventDefault();
   submit("/approve", {
     approved: true, questions: Array.from(document.querySelectorAll(".question textarea"), f => f.value),
+    sources: demo() ? [] : Array.from(document.querySelectorAll("#source-options input:checked"), input => input.value),
     criteria: Array.from(document.querySelectorAll(".criteria"), group =>
       Array.from(group.querySelectorAll("input"), input => input.value)),
     cutoff: Number(el("cutoff").value), limit: Number(el("limit").value)
@@ -220,7 +223,7 @@ function render(report) {
       node("p", "Attempt " + attempt.number + " · " + attempt.wording, section);
       for (const call of attempt.searches) {
         const info = node("small", call.source + " · " + (call.error || call.count + " records") +
-          " · " + call.query, section);
+          " · " + (call.elapsed_seconds ?? "—") + " s · " + call.query, section);
         if (call.error) info.className = "gap";
       }
     }
@@ -285,7 +288,15 @@ request("/config").then(config => {
   el("scholar-note").hidden = !!config.scholar_key_supported;
   changeMode();
   el("inputs").disabled = false;
-  if (!config.screening_supported) {
+  for (const name of config.sources || []) {
+    const label = node("label", "", el("source-options"));
+    const box = node("input", "", label);
+    box.type = "checkbox";
+    box.checked = true;
+    box.value = name;
+    label.append(" " + name);
+  }
+  if (!config.screening_supported || !config.sources) {
     el("inputs").disabled = true;
     showError("This tab is connected to an older server. Run Start.cmd, keep its console open and use the new window or the address shown in the console.");
   }

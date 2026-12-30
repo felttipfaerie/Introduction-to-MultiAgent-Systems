@@ -61,6 +61,70 @@ def test_two_sources_and_duplicates(monkeypatch, tmp_path):
     assert all(r["decision"] == "Duplicate" for r in q["records"][1:])
 
 
+def test_source_selection_and_duration(tmp_path, monkeypatch):
+    from agents import Retriever
+    data = {"topic": "Learning", "questions": ["Learning?"], "criteria": [["students", "coding", "feedback"]],
+            "demo": False, "cutoff": 0.4, "limit": 10, "sources": ["ERIC", "OpenAlex"]}
+    assert app.approved(data).sources == ("ERIC", "OpenAlex")
+    with pytest.raises(ValueError, match="source"):
+        app.approved({**data, "sources": []})
+    with pytest.raises(ValueError, match="source"):
+        app.approved({**data, "sources": ["unknown"]})
+    provider = Providers(False)
+    provider.sources = {"ERIC": lambda query, limit: []}
+    attempt = {"number": 1, "wording": "Learning", "searches": []}
+    Retriever(provider).search({"id": "Q1", "records": []}, attempt, 10, lambda *args: None)
+    assert attempt["searches"][0]["elapsed_seconds"] >= 0
+
+
+def test_openalex_metadata(monkeypatch):
+    payload = {"results": [{"id": "https://openalex.org/W123", "title": "Learning",
+                            "abstract_inverted_index": {"a": [0, 2], "b": [1]},
+                            "doi": "https://doi.org/10.1/test", "ids": {"pmid": "https://pubmed.ncbi.nlm.nih.gov/42/"},
+                            "open_access": {"is_oa": True}}]}
+    monkeypatch.setattr("sources.request", lambda url: json.dumps(payload).encode())
+    from sources import openalex
+    row = openalex("learning", 1)[0]
+    assert row["abstract"] == "a b a" and row["doi"] == "10.1/test" and row["pmid"] == "42"
+
+
+def test_eric_access_and_embedded_error(monkeypatch):
+    from sources import eric
+    data = {"response": {"docs": [{"id": "EJ123", "title": "Students&apos; work", "e_fulltextactual": 1}]}}
+    monkeypatch.setattr("sources.request", lambda url: json.dumps(data).encode())
+    row = eric("coding", 1)[0]
+    assert row["open_access"] and row["title"] == "Students' work"
+    assert row["url"] == "https://eric.ed.gov/?id=EJ123"
+    data["error"] = {"code": 400}
+    with pytest.raises(ValueError, match="ERIC"):
+        eric("coding", 1)
+
+
+def test_europe_pmc_metadata(monkeypatch):
+    from sources import europe_pmc
+    payload = {"resultList": {"result": [{"id": "42", "source": "MED", "pmid": "42",
+                                         "isOpenAccess": "Y", "abstractText": "<b>Study</b> &amp; data"}]}}
+    monkeypatch.setattr("sources.request", lambda url: json.dumps(payload).encode())
+    row = europe_pmc("learning", 1)[0]
+    assert row["url"] == "https://europepmc.org/article/MED/42"
+    assert row["abstract"].strip() == "Study & data" and row["open_access"]
+
+
+def test_source_overlap():
+    from compare_sources import clusters, stats
+    records = [
+        {"title": "One", "url": "https://arxiv.org/abs/123v2", "arxiv": "123v2", "source": "arXiv"},
+        {"title": "One revised", "url": "https://openalex.org/W1", "doi": "10.48550/arXiv.123",
+         "source": "OpenAlex", "pmid": "23", "score": .62},
+        {"title": "One final", "url": "https://pubmed.ncbi.nlm.nih.gov/23/", "pmid": 23, "source": "PubMed"},
+        {"title": "Two", "url": "https://openalex.org/W2", "source": "OpenAlex", "score": .31},
+    ]
+    groups = clusters(records)
+    assert len(groups) == 2
+    coverage = stats(groups, "OpenAlex", .4)
+    assert (coverage["unique"], coverage["exclusive"], coverage["above_cutoff"]) == (2, 1, 1)
+
+
 def test_scholar_metadata(monkeypatch):
     payload = {"data": [{"externalIds": {"ArXiv": "1706.03762"}, "title": "Attention",
                          "isOpenAccess": True, "url": "https://www.semanticscholar.org/paper/abc"}]}
@@ -102,7 +166,7 @@ def test_scholar_rate_limit(monkeypatch, header, delays):
     monkeypatch.setattr("sources.time.monotonic", lambda: 1000 + sum(sleeps))
     providers = Providers(False)
     providers.sources["arXiv"] = lambda query, limit: [{"title": "ArXiv result"}]
-    providers.sources.pop("PubMed")
+    providers.sources = {name: providers.sources[name] for name in ("arXiv", "Semantic Scholar")}
     question = {"id": "Q1", "records": []}
     attempts = []
     for number in [1, 2]:
@@ -168,7 +232,7 @@ SLEEP = "What is the relationship between screen time duration and sleep quality
 CRITERIA = ("Children under 5", "Screen time", "sleep quality")
 
 
-@pytest.mark.parametrize("source", ["arXiv", "Semantic Scholar", "PubMed"])
+@pytest.mark.parametrize("source", ["arXiv", "Semantic Scholar", "PubMed", "OpenAlex", "ERIC", "Europe PMC"])
 def test_grouped_search(source):
     queries = [screening.query_for(source, CRITERIA, n) for n in range(1, 4)]
     assert len(set(queries)) == 3
@@ -272,6 +336,8 @@ def test_live_review_form(tmp_path, monkeypatch):
             page.locator("#propose").click()
             page.wait_for_selector(".criteria")
             assert page.locator(".criteria input").count() == 3
+            assert page.locator("#source-options input:checked").count() == 6
+            page.locator('#source-options [value="ERIC"]').uncheck()
             page.locator(".criteria input").last.fill("Sleep quality | sleep disorders")
             assert not list(tmp_path.iterdir())
             page.locator("#approve").click()
@@ -282,6 +348,7 @@ def test_live_review_form(tmp_path, monkeypatch):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             saved = json.loads(next(tmp_path.glob("*/report.json")).read_text(encoding="utf-8"))
             assert saved["questions"][0]["criteria"][2] == "Sleep quality | sleep disorders"
+            assert "ERIC" not in saved["sources"] and len(saved["sources"]) == 5
         finally:
             browser.close()
             server.shutdown()

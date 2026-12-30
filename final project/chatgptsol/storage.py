@@ -26,7 +26,8 @@ def markdown(report):
             lines += ["", f'Attempt {a["number"]} · {escape(a["wording"])}']
             for call in a["searches"]:
                 result = call.get("error", str(call["count"]) + " records")
-                lines.append(f'- {call["source"]} · {escape(call["query"])} · {result}')
+                elapsed = call.get("elapsed_seconds", "—")
+                lines.append(f'- {call["source"]} · {escape(call["query"])} · {result} · {elapsed} s')
         for pid in q["ranked_ids"]:
             row = rows[pid]
             lines += ["", f'### [{escape(row["title"])}](<{row["url"]}>)', "",

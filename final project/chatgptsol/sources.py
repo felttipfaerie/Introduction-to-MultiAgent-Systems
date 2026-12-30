@@ -1,5 +1,7 @@
 """Read metadata only. Each source returns the same fields, including missing values."""
+from html import unescape
 import json
+import re
 import math
 import time
 from email.utils import parsedate_to_datetime
@@ -108,11 +110,12 @@ def scholar(query, limit, key=""):
     response = request(url, headers={"x-api-key": key}) if key else request(url)
     result = json.loads(response)
     rows = []
-    for paper in result.get("data", [])[:limit]:
+    for paper in result["data"][:limit]:
         ids = paper.get("externalIds") or {}
         rows.append({
             "title": paper.get("title"), "abstract": paper.get("abstract"),
             "authors": [a.get("name") for a in paper.get("authors") or []],
+            "pmid": ids.get("PubMed"),
             "year": paper.get("year"), "doi": ids.get("DOI"), "arxiv": ids.get("ArXiv"),
             "url": paper.get("url"), "fields": paper.get("fieldsOfStudy") or [],
             "open_access": paper.get("isOpenAccess"),
@@ -148,8 +151,73 @@ def pubmed(query, limit):
             "authors": [" ".join(filter(None, (a.findtext("ForeName"), a.findtext("LastName"))))
                         for a in article.findall("AuthorList/Author")],
             "year": article.findtext("Journal/JournalIssue/PubDate/Year") or article.findtext("ArticleDate/Year"),
-            "doi": record.findtext("PubmedData/ArticleIdList/ArticleId[@IdType='doi']"),
+            "pmid": pmid, "doi": record.findtext("PubmedData/ArticleIdList/ArticleId[@IdType='doi']"),
             "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
             "fields": [d.text for d in citation.findall("MeshHeadingList/MeshHeading/DescriptorName")],
+        })
+    return rows
+
+
+def unpack_abstract(index):
+    """OpenAlex stores each word with the positions where it occurs."""
+    words = [(position, token) for token, positions in (index or {}).items() for position in positions]
+    return " ".join(token for _, token in sorted(words))
+
+
+def openalex(query, limit, key=""):
+    params = {
+        "search.title_and_abstract": query, "filter": "is_oa:true", "per_page": limit,
+        "select": "id,title,abstract_inverted_index,doi,open_access,authorships,publication_year,ids",
+    }
+    if key:
+        params["api_key"] = key
+    result = json.loads(request("https://api.openalex.org/works?" + urlencode(params)))
+    rows = []
+    for work in result["results"]:
+        ids = work.get("ids") or {}
+        doi = (work.get("doi") or "").removeprefix("https://doi.org/")
+        rows.append({
+            "title": work.get("title"), "abstract": unpack_abstract(work.get("abstract_inverted_index")),
+            "authors": [a["author"]["display_name"] for a in work.get("authorships") or []],
+            "year": work.get("publication_year"), "doi": doi,
+            "pmid": str(ids.get("pmid") or "").rstrip("/").split("/")[-1],
+            "url": work["id"], "open_access": (work.get("open_access") or {}).get("is_oa"),
+        })
+    return rows
+
+
+def eric(query, limit):
+    params = {"search": query, "format": "json", "rows": limit,
+              "fields": "id,title,description,author,publicationdateyear,subject,url,e_fulltextactual,peerreviewed"}
+    result = json.loads(request("https://api.ies.ed.gov/eric/?" + urlencode(params)))
+    if result.get("error"):
+        raise ValueError("ERIC rejected the query.")
+    rows = []
+    for item in result["response"]["docs"]:
+        doi = re.search(r"doi\.org/(10\.\S+)", item.get("url") or "", re.I)
+        rows.append({
+            "title": unescape(item.get("title") or ""), "abstract": unescape(item.get("description") or ""),
+            "authors": item.get("author") or [], "year": item.get("publicationdateyear"),
+            "doi": doi.group(1) if doi else "", "url": "https://eric.ed.gov/?id=" + item["id"],
+            "fields": item.get("subject") or [], "open_access": str(item.get("e_fulltextactual")) == "1",
+            "peer_reviewed": item.get("peerreviewed") == "T",
+        })
+    return rows
+
+
+def europe_pmc(query, limit):
+    params = {"query": query, "format": "json", "pageSize": limit, "resultType": "core"}
+    base = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?"
+    result = json.loads(request(base + urlencode(params)))
+    rows = []
+    for record in result["resultList"]["result"]:
+        authors = (record.get("authorList") or {}).get("author") or []
+        abstract = re.sub(r"<[^>]+>", " ", record.get("abstractText") or "")
+        rows.append({
+            "title": unescape(record.get("title") or ""), "abstract": " ".join(unescape(abstract).split()),
+            "authors": [a.get("fullName") for a in authors], "year": record.get("pubYear"),
+            "doi": record.get("doi"), "pmid": record.get("pmid"),
+            "url": f'https://europepmc.org/article/{record["source"]}/{record["id"]}',
+            "open_access": record.get("isOpenAccess") == "Y",
         })
     return rows

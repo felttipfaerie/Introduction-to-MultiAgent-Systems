@@ -27,14 +27,16 @@ ROOT = Path(__file__).resolve().parent
 
 
 class Providers:
-    def __init__(self, demo, key="", scholar_key=""):
+    def __init__(self, demo, key="", scholar_key="", openalex_key=""):
         self.demo = demo
         self.key = key.strip() or os.getenv("GROQ_API_KEY", "")
         self.scholar_key = scholar_key.strip() or os.getenv("SEMANTIC_SCHOLAR_API_KEY", "").strip()
-        self.scholar_retry_at = 0
+        self.openalex_key = openalex_key.strip() or os.getenv("OPENALEX_API_KEY", "").strip()
+        self.retry_at = {}
         self.local_available = True
         self.sources = {"arXiv": sources.arxiv, "Semantic Scholar": partial(sources.scholar, key=self.scholar_key),
-                        "PubMed": sources.pubmed}
+                        "PubMed": sources.pubmed, "OpenAlex": partial(sources.openalex, key=self.openalex_key),
+                        "ERIC": sources.eric, "Europe PMC": sources.europe_pmc}
         if demo:
             self.sources = {"arXiv sample": self.sample}
         self.last_call = {}
@@ -53,17 +55,19 @@ class Providers:
                 self.throttle(name, 3.1)
             return self.sources[name](query, limit)
 
-        if name != "Semantic Scholar":
-            return sources.retry(fetch, log)
-        remaining = math.ceil(self.scholar_retry_at - time.monotonic())
+        remaining = math.ceil(self.retry_at.get(name, 0) - time.monotonic())
         if remaining > 0:
             raise sources.RateLimited(f"Search deferred after HTTP 429. Retry in {remaining}s.", remaining)
         try:
-            return sources.retry(fetch, log, rate_delay=15)
+            return sources.retry(fetch, log, rate_delay=15 if name == "Semantic Scholar" else 4)
         except sources.RateLimited as error:
-            self.scholar_retry_at = time.monotonic() + error.seconds
-            guidance = "Use a Semantic Scholar API key for a separate limit." if not self.scholar_key else "Check your key's rate limit."
-            raise RuntimeError(f"{error}. Pausing this source for {error.seconds}s. {guidance}") from error
+            self.retry_at[name] = time.monotonic() + error.seconds
+            guidance = ""
+            if name == "Semantic Scholar" and not self.scholar_key:
+                guidance = " Use a Semantic Scholar API key for a separate limit."
+            elif name == "OpenAlex":
+                guidance = " Check your daily OpenAlex budget."
+            raise RuntimeError(f"{error}. Pausing this source for {error.seconds}s.{guidance}") from error
 
     def complete(self, instruction, data, field, count, log, decode=None):
         item_type = "objects" if decode else "strings"

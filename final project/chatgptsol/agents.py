@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import re
+from time import perf_counter
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -19,6 +20,7 @@ class Plan:
     limit: int
     demo: bool
     criteria: tuple = ()
+    sources: tuple = ()
 
 
 class Retriever:
@@ -32,6 +34,7 @@ class Retriever:
             call = {"source": name, "query": query, "status": "ok", "count": 0}
             attempt["searches"].append(call)
             log("Retriever", "ask", f"{name} · {query}")
+            started = perf_counter()
             try:
                 rows = self.providers.search(name, query, limit,
                                              lambda msg: log("Retriever", "inform", msg))
@@ -40,6 +43,8 @@ class Retriever:
                 call.update(status=status, error=str(error))
                 log("Retriever", "failure", f"{name} · {error}")
                 continue
+            finally:
+                call["elapsed_seconds"] = round(perf_counter() - started, 3)
             call["count"] = len(rows)
             for row in rows:
                 row.update(source=name, question_id=question["id"], attempt=attempt["number"])
@@ -48,12 +53,20 @@ class Retriever:
 
 
 def identifiers(row):
-    title = re.sub(r"\W+", "", row["title"].casefold())
-    keys = {"title:" + title, "url:" + row["url"]}
-    if row.get("doi"):
-        keys.add("doi:" + row["doi"].lower().strip())
-    if row.get("arxiv"):
-        keys.add("arxiv:" + re.sub(r"v\d+$", "", row["arxiv"]))
+    title = re.sub(r"\W+", "", (row.get("title") or "").casefold())
+    keys = {"url:" + row["url"]}
+    if title:
+        keys.add("title:" + title)
+    doi = (row.get("doi") or "").lower().strip().removeprefix("https://doi.org/")
+    if doi:
+        keys.add("doi:" + doi)
+    if row.get("pmid"):
+        keys.add("pmid:" + str(row["pmid"]))
+    arxiv_id = row.get("arxiv")
+    if not arxiv_id and doi.startswith("10.48550/arxiv."):
+        arxiv_id = doi.removeprefix("10.48550/arxiv.")
+    if arxiv_id:
+        keys.add("arxiv:" + re.sub(r"v\d+$", "", arxiv_id.lower()))
     return keys
 
 
@@ -70,7 +83,10 @@ class Processor:
             row["abstract"] = " ".join((row.get("abstract") or "").split())
             row["score"] = None
             url = urlsplit(row.get("url") or "")
-            if url.scheme != "https" or url.hostname not in ("arxiv.org", "www.semanticscholar.org", "semanticscholar.org", "pubmed.ncbi.nlm.nih.gov"):
+            if url.scheme != "https" or url.hostname not in (
+                "arxiv.org", "www.semanticscholar.org", "semanticscholar.org",
+                "pubmed.ncbi.nlm.nih.gov", "openalex.org", "eric.ed.gov", "europepmc.org"
+            ):
                 row["decision"] = "Invalid source link"
             elif row.get("open_access") is False:
                 row["decision"] = "Access restricted"
@@ -129,7 +145,9 @@ class Planner:
     def run(self, plan, progress=lambda message: None):
         if not isinstance(plan, Plan) or not plan.questions:
             raise ValueError("Approve a plan first.")
-        report = {"run_id": uuid4().hex[:12], "approved_at": datetime.now(timezone.utc).isoformat(),
+        if plan.sources:
+            self.providers.sources = {name: self.providers.sources[name] for name in plan.sources}
+        report = {"sources": list(self.providers.sources), "run_id": uuid4().hex[:12], "approved_at": datetime.now(timezone.utc).isoformat(),
                   "topic": plan.topic, "demo": plan.demo, "cutoff": plan.cutoff, "limit": plan.limit,
                   "ranking": "all-MiniLM-L6-v2 · cosine similarity · approved question vs title and abstract",
                   "questions": [], "messages": []}

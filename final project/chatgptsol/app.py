@@ -35,12 +35,18 @@ def approved(data):
         for group in criteria
     )):
         raise ValueError("Check all three criteria for each question. Use | between alternatives and omit quotation marks.")
-    return Plan(topic, questions, cutoff, limit, data["demo"], criteria)
+    selected = tuple(data.get("sources", []))
+    if not data["demo"] and "sources" in data and (
+        not selected or len(selected) != len(set(selected)) or not set(selected) <= set(Providers(False).sources)
+    ):
+        raise ValueError("Choose at least one available search source.")
+    return Plan(topic, questions, cutoff, limit, data["demo"], criteria, selected)
 
 
 def worker(job, data):
     try:
-        providers = Providers(data["demo"], data.get("key", ""), data.get("scholar_key", ""))
+        providers = Providers(data["demo"], data.get("key", ""), data.get("scholar_key", ""),
+                              data.get("openalex_key", ""))
         if data["action"] == "plan":
             result = providers.plan(data["topic"], job["events"].append)
         else:
@@ -83,7 +89,8 @@ class Handler(BaseHTTPRequestHandler):
             mime = "text/javascript" if self.path.endswith(".js") else "text/css"
             return self.send((ROOT / self.path[1:]).read_bytes(), mime)
         if self.path == "/config":
-            return self.send({"topic": TOPIC, "app": "chatgptsol", "scholar_key_supported": True, "screening_supported": True})
+            return self.send({"topic": TOPIC, "app": "chatgptsol", "scholar_key_supported": True,
+                              "screening_supported": True, "sources": list(Providers(False).sources)})
         parts = self.path.split("/")
         if len(parts) == 4 and parts[1] == "reports" and parts[3] in ("report.md", "report.json"):
             run_id, filename = parts[2:]
@@ -153,7 +160,7 @@ def main():
         except (OSError, ValueError):
             config = {}
         if isinstance(config, dict) and config.get("app") == "chatgptsol":
-            if config.get("screening_supported") is True:
+            if config.get("screening_supported") is True and config.get("sources") == list(Providers(False).sources):
                 open_window(url)
                 return
             print("An older server is still running. Opening the updated app at a new address.", flush=True)

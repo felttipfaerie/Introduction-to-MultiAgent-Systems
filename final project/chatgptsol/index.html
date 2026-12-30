@@ -28,6 +28,8 @@
         <label for="scholar-key">Semantic Scholar API key <small>Optional. Anonymous requests share a rate limit.</small></label>
         <input id="scholar-key" type="password" autocomplete="off" placeholder="Session only">
         <small id="scholar-note" hidden>Restart Start.cmd to enable the Semantic Scholar key.</small>
+        <label for="openalex-key">OpenAlex API key <small>Optional. Free keys increase your daily allowance.</small></label>
+        <input id="openalex-key" type="password" autocomplete="off" placeholder="Session only">
       </div>
       <button id="propose">Suggest questions</button>
     </fieldset>
@@ -37,6 +39,10 @@
     <p>Edit the questions to match your scope. The Planner can rephrase a question twice if fewer than three distinct papers qualify.</p>
     <fieldset id="review">
       <p id="criteria-help" hidden>Check all three requirements for each question. Separate alternative search terms with |. Only papers that meet every requirement and the cutoff count toward three. Unclear cases appear under Needs review.</p>
+      <fieldset id="sources" hidden>
+        <legend>Search sources</legend>
+        <div id="source-options"></div>
+      </fieldset>
       <div id="questions"></div>
       <button type="button" class="secondary" id="add">Add question</button>
       <div class="settings">
