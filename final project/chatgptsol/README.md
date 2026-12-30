@@ -1,5 +1,7 @@
 # Multi-agent research assistant
 
+[Design decisions and deviations](DESIGN_DECISIONS.txt) records the original proposal, who made each decision, what changed and why. [Project instructions](AGENTS.md) require future agents to update the log alongside each design change.
+
 ## Try it on this computer
 
 Double-click **Start.cmd** in chatgptsol. Keep the console open while using the browser. Closing it stops the local server. The first scoring run loads MiniLM into memory.

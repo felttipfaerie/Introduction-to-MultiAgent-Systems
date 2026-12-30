@@ -1,0 +1,491 @@
+MULTI-AGENT RESEARCH ASSISTANT
+Design decisions and deviations from the original proposal
+==========================================================
+
+Project       Introduction to MultiAgent Systems / final project / chatgptsol
+Baseline      Third_Draft_Before_Turnitin_23Nov.docx.txt, Group A, sections 1–5
+Current code  feature/source-comparison, f71e522
+Log started   30 December 2026
+Scope         The original proposal, the fresh prototype and its subsequent revisions.
+
+How to read this record
+-----------------------
+The original means the Group A design proposal. The previous application in
+chatgpt-astra was archived at Rose's request. Its code was neither inspected
+nor used for this prototype. This is a retrospective of the design discussion,
+checked against the current code, Git history and local test results. The order
+is chronological. Dates are given only where a date can be established.
+
+[Rose]      Rose requested, selected or directed the change.
+[ChatGPT]   ChatGPT made the implementation choice or proposed an option.
+[Combined]  Both contributed. The entry states who suggested and who chose.
+[Proposal]  A decision already present in the Group A draft. The draft does
+            not attribute individual authorship, so no personal credit is assumed.
+
+"Proposed" means an idea was discussed. "Implemented" means it is in the
+prototype. An implementation choice made by ChatGPT does not imply Rose
+approved every detail. Earlier decisions remain here when a later one replaces
+them. The final section explains how to add entries.
+
+01  Starting point and project ownership
+-----------------------------------------
+[Proposal] The project targets postgraduate computing and engineering researchers
+doing English-language literature reviews, with possible use by undergraduates
+and lecturers. It assumes a local installation, free tools, open-access sources
+and human review of relevance and accuracy. An empty search is evidence about
+that search only.
+
+[Proposal] The team chose four sequential agents. The Planner decomposes and
+coordinates, the Retriever searches, the Processor filters, ranks and summarises,
+and Storage saves and verifies. The draft draws on 3T, planned commitment and
+selective reconsideration. It specifies Gaia role design and Agile development,
+with pytest and manual checks. It favours transparent Python over CrewAI.
+
+[Rose] Rose asked for a first testable prototype, a fresh start and questions
+before uncertain choices. She chose the project location and folder names.
+ChatGPT moved the existing files, reports and environment to chatgpt-astra and
+created chatgptsol independently. The original draft remained the reference.
+No claim is made here about differences from the archived application's code.
+
+[Rose] Rose wanted future report visuals to show gaps and possible bias.
+ChatGPT offered data capture with a visual plan, immediate charts, or minimal
+capture. Rose chose data capture and deferred visual design. The prototype
+therefore records evidence for later analysis. The later comparison chart was
+for a specific test report, separate from the final project's visual design.
+
+02  How the prototype would work
+--------------------------------
+[Combined] ChatGPT offered a local browser application with live search and an
+offline demo, a browser application with live search only, or a command-line
+version. Rose chose the browser with both modes. The draft called for a local
+prototype but left the interface and offline demonstration unspecified.
+
+[ChatGPT] ChatGPT implemented a Python standard-library HTTP server, plain
+HTML, CSS and JavaScript, and a Windows Start.cmd launcher. A separate virtual
+environment isolates the dependencies. The server listens on loopback, uses a
+session token for requests, allows one active job at a time and runs the work
+in a background thread. The browser polls for progress. These decisions keep the
+agents sequential while allowing the researcher to see activity.
+
+[Combined] The draft required approval before retrieval. ChatGPT offered three
+editable questions, three questions with approval only, or a user-selected
+number. Rose chose three editable suggestions with add and remove controls.
+The approved plan is frozen for the run. Planning can contact a language model
+before approval. Paper retrieval begins only after explicit approval.
+
+[Proposal] The Planner can rephrase a weak question up to twice without new
+approval. After three attempts at most, fewer than three relevant papers means
+an evidence gap. Matching question identifiers and KQML-inspired messages were
+chosen to make handovers traceable.
+
+[ChatGPT] ChatGPT implemented those roles as Python classes and direct calls,
+rather than independent services. The activity log records time, question ID,
+sender, receiver, performative and detail. Paper IDs such as Q2-P9 connect
+records to the question. This is a lightweight message convention, not a full
+KQML implementation. The code separates the roles without implementing a full
+three-layer controller or supplying a separate formal Gaia specification.
+
+03  Models, credentials and ranking
+-----------------------------------
+[Combined] The draft specified Groq with Llama 3.3 70B and Ollama as fallback.
+ChatGPT found Groq's deprecation notice and offered Groq-hosted GPT-OSS 120B
+with Ollama, retaining Llama 3.3 with Ollama, or Ollama only. Rose chose the
+Groq-hosted replacement. The current model ID is openai/gpt-oss-120b on Groq.
+This changes the model named in the draft. It does not require the paid OpenAI
+API that the draft rejected. The free quota can still restrict usage.
+
+[Combined] ChatGPT offered a session key or GROQ_API_KEY, environment variable
+only, or a choice of Ollama model. Rose chose the session field or environment
+variable with local llama3.2 as fallback. A typed key takes priority. The key
+is kept out of reports and activity logs. If no Groq key is present, the app
+tries Ollama. With neither model available, live planning stops before search.
+
+[ChatGPT] ChatGPT selected structured JSON responses for model calls. Prompts
+request scoped questions, concise summaries grounded in the abstract and,
+later, evidence for screening. The app validates response shape and length.
+Screening and summarisation use up to the first 5,500 characters of an abstract.
+This can omit material near the end. Groq may receive the topic, questions,
+criteria, candidate abstracts and selected titles. Ollama can process these
+locally, but selected search services still receive search terms.
+
+[Combined] The draft specified semantic ranking using all-MiniLM-L6-v2 without
+a numerical rule for relevance. ChatGPT offered an adjustable 0.40 cosine
+cutoff, manual selection after each search, or a different cutoff. Rose chose
+0.40, adjustable, and asked to see every score. This is a screening heuristic,
+not a probability or a measure of study quality.
+
+[ChatGPT] ChatGPT chose CPU inference and a one-time download of model files
+from the public Hugging Face model repository. Inference uses local files.
+This is a distinction from the draft's rejection of hosted Hugging Face
+services with limited credits. The model weights are downloaded, but no
+hosted Hugging Face inference is used.
+
+[ChatGPT] The Processor embeds the approved question and each title plus
+abstract, normalises the vectors and computes cosine similarity. It keeps
+the original question as the reference across rephrases. Long text can be
+truncated by the model. The display rounds scores to four decimals and keeps
+full precision in the normal JSON report. Unscorable records are labelled.
+Duplicates refer to the first usable matching record and inherit its score.
+
+04  Offline testing and initial search design
+----------------------------------------------
+[Combined] ChatGPT offered a fictional demonstration or fixed real metadata
+with local MiniLM scoring after a one-time model download. Rose chose real
+metadata and genuine scoring. ChatGPT selected transformer models for natural
+language processing and saved 12 arXiv records by ID. The default uses the
+first ten. Three prepared questions, scripted alternatives and the same sample
+on every attempt allow testing without a live model or search service.
+
+[ChatGPT] The demo uses the first sentence of the abstract, clearly labelled
+as an excerpt. This differs from live LLM summaries and from a fresh search
+on each rephrase. The demo applies similarity without the later live criteria.
+A default test returned 4, 7 and 0 qualifying papers, with an evidence gap
+after two rephrases on the third question. The sample was chosen for testing,
+so the gap cannot be interpreted as a finding about the literature.
+
+[Combined] The draft gave arXiv the primary role and Semantic Scholar the
+backup role. ChatGPT offered a backup after errors or weak results, a backup
+after errors only, or searching both every time for comparison. Rose chose
+both on every attempt. This was an explicit change from the original design.
+Failures, rate-limit pauses and later source selection can limit coverage.
+
+[Combined] ChatGPT offered ten or twenty records per source, or a configurable
+limit before approval. Rose chose the configurable limit. ChatGPT set ten as
+the default and 1–100 as the allowed range. This cap applies per source per
+attempt. A result list is a sample, not the database's total match count.
+
+[ChatGPT] The initial Retriever stripped common question words, kept up to ten
+terms and joined arXiv terms with OR. Semantic Scholar received a plain keyword
+query. The intention was broad recall. This allowed irrelevant single-term
+matches and sometimes cut off the age restriction. Section 07 records the
+replacement of this approach.
+
+[ChatGPT] Duplicates were matched within a question across attempts and sources
+using DOI, arXiv ID without its version, URL or a normalised title. Later work
+added PubMed IDs and arXiv identifiers embedded in DOIs. The first usable record
+represents the match. The same paper may answer different questions. Identical
+titles can merge different works, and renamed versions can escape detection.
+
+05  Storage, review and audit trail
+-----------------------------------
+[Proposal] Markdown and JSON were chosen for readable reports and structured
+data. The draft rejected CSV as the primary output. Every summary should link
+back to the source. It proposed keeping links rather than downloading papers.
+
+[ChatGPT] ChatGPT created one local folder per run under reports, containing
+report.md and report.json. Storage writes temporary files, reads them back,
+checks the saved data, question IDs, summaries and links, then publishes the
+folder. Reports and credentials are excluded from Git. The browser offers
+downloads and a review of the original abstract, scores and exclusions.
+
+[ChatGPT] The application stores metadata, abstracts and short quotations, but
+does not fetch or save full papers. This is more local data than the draft's
+brief reference to links alone might suggest. A source URL is checked for
+format and permitted host. This does not verify that a page is still available
+or a paper has not been withdrawn. WithdrarXiv was discussed in the proposal
+and has not been integrated.
+
+[ChatGPT] The JSON keeps question wording, approved criteria, each search
+attempt, source, query, returned counts, error or deferral status, dates,
+authors, available subject labels, identifiers, scores, duplicate references,
+exclusion reasons, summary method, gaps and timed messages. This allows Rose
+to examine source coverage, missing metadata and filtering effects later.
+A failed query is distinguishable from a successful zero-result search.
+
+[ChatGPT] Live summaries are generated from abstracts. If summarisation fails,
+the report substitutes a labelled excerpt. This protects the source link but
+does not fulfil the full summarisation task for that record. Automated file
+checks do not establish factual accuracy. Human comparison remains necessary.
+
+06  Reliability and usability changes prompted by Rose
+-----------------------------------------------------
+[Combined] Rose reported that the application would not open. ChatGPT confirmed
+the server responded but the browser window was difficult to locate. ChatGPT
+changed the launcher to open a dedicated Edge window where available, use
+127.0.0.1:8765 by default and reopen a compatible running instance. Rose
+confirmed it worked. The console must stay open while using the app.
+
+[Combined] Rose reported an unexplained "Failed to fetch" message. ChatGPT
+added step-specific messages, retained the agent log, distinguished stale
+sessions from missing runs and provided a Reconnect control for interrupted
+progress checks. Reconnect polls the existing job instead of submitting it
+again. Browser requests have a 15-second timeout. The original failure's
+precise cause was not established.
+
+[Combined] Rose reported Semantic Scholar HTTP 429 responses and asked whether
+she had caused them. ChatGPT reproduced a 429 with one public query. Anonymous
+requests share a quota. ChatGPT added the optional Semantic Scholar key field
+and SEMANTIC_SCHOLAR_API_KEY support. Rose asked for help identifying endpoints
+for the key application. The app uses paper/search/bulk for grouped queries
+and supports paper/search for simpler queries. No key approval is assumed.
+
+[ChatGPT] The draft proposed limited retries and rate controls without timings.
+ChatGPT chose a 40-second service timeout, one retry for transient failures,
+3.1-second minimum spacing per search service and 6.2 seconds between Groq
+requests. The default retry delay is four seconds, or at least 15 seconds for
+a Semantic Scholar 429. Longer Retry-After instructions take precedence.
+Persistent rate limiting pauses that source for at least 60 seconds. Later
+attempts can be deferred while other sources continue. These are app policies,
+not promises about service availability.
+
+[Combined] Rose reported that restarting Start.cmd kept showing a warning about
+updated eligibility checks. ChatGPT identified an older server it had left
+running. The launcher now checks the running server's capabilities and source
+list and can open a fresh address when an older version occupies the port.
+A later Windows test found overlapping listeners. ChatGPT added exclusive
+binding and a regression test. The browser can still need a reload.
+
+07  Relevance and eligibility redesign
+--------------------------------------
+[Rose] Rose questioned why a search about children under five returned a study
+of university students. She asked whether changing the LLM would improve the
+results. This prompted a review of the saved screen-time run, 3010fc1e4717.
+
+[ChatGPT] The approved sleep question retained the age restriction. The paper
+on university students scored 0.514 and the paper on ages 6–17 scored 0.671.
+Both passed 0.40. Raising the cutoff to 0.60 would still admit the older-child
+study. The weak point was relying on overall similarity without checking the
+study population. Semantic Scholar also returned 429 on that question.
+
+[Combined] ChatGPT proposed three changes. First, check explicit eligibility.
+Second, group search concepts and preserve constraints. Third, count only
+eligible studies toward the minimum of three. Rose requested all three and
+asked for testing on her screen-time search. The existing model was retained.
+
+[ChatGPT] The live Planner now proposes three editable requirements per question.
+The fields are population or setting, exposure or method, and outcome. Rose's
+example used children under five, screen time and sleep quality. The interface
+permits alternatives separated by a vertical bar. The app supplies default
+terms for common under-five screen-time questions. The three-field structure
+is a design choice and may need editing for non-empirical computing topics.
+
+[ChatGPT] The Retriever now requires the concepts together and groups synonyms
+within each concept. It uses each database's syntax. Later attempts broaden
+alternatives while preserving the approved requirements. If the language model
+cannot rephrase, the Planner can expand approved terms locally. The actual
+queries may still repeat when there are few alternatives.
+
+[ChatGPT] The Processor can ask the existing model for a decision on each
+criterion, a reason and a verbatim abstract quotation. The labels are Meets,
+Doesn't meet and Unclear. A quotation that cannot be found in the abstract
+is downgraded to Unclear. Verifying a quotation establishes that the words
+exist, not that the interpretation is correct.
+
+[ChatGPT] Local checks can reject clearly older cohorts and flag ambiguous ages.
+A mixed population needs separately reported evidence for the target age group.
+A mention of preschool alone does not establish an under-five population.
+Separate measurements or a background claim do not establish that the study
+examined the requested relationship. The local rules are conservative and
+specialised for the screen-time example. Other subject areas may need the model
+or human review. If model screening fails, the run falls back to local checks.
+
+[Combined] Rose's requested eligibility gate now governs the three-paper rule.
+An included record must meet all approved requirements and the similarity
+cutoff. Ineligible, unclear, duplicate and below-cutoff records do not count.
+The interface retains uncertain records under Needs review. This is a review
+list, not a manual override of the automated count.
+
+[ChatGPT] During implementation ChatGPT also added PubMed. It had been raised
+as a possible source for health research, but Rose had not explicitly approved
+it. ChatGPT incorrectly treated approval of the three relevance changes as
+approval of this separate source. Rose later questioned the addition and
+ChatGPT acknowledged the mistake. PubMed remains in the merged version.
+The later six-source comparison does not retroactively approve that decision.
+
+[Combined] Rose requested testing against her own screen-time search. ChatGPT
+replayed the saved records and ran all five questions against the live sources.
+The saved sleep question went from six accepted records to none, with the
+university and 6–17 studies excluded. After inspecting false positives, ChatGPT
+tightened the rules for measurement and background evidence. The final replay
+of 154 live records left 96 candidates for review and none confirmed by the
+local checks. This is a conservative screening outcome, not proof of no studies.
+The test environment had no Groq key or running Ollama. Live model decisions
+were not verified by those tests.
+
+08  Expanding and comparing the sources
+---------------------------------------
+[Combined] Rose asked for other possible sources after questioning PubMed.
+ChatGPT suggested OpenAlex for multidisciplinary research, ERIC for education
+and Europe PMC for health and life sciences. Rose then asked to merge the
+current work, create a new branch, add the suggested sources and compare all
+sources on computer science master's-level questions. This explicitly
+authorised the three new integrations and the comparison.
+
+[ChatGPT] ChatGPT made all six sources selectable before approval, initially
+checked. Only selected sources receive search requests. The earlier instruction
+to search arXiv and Semantic Scholar every time applies when both are selected
+and available. Source restrictions, elapsed time and results are recorded.
+
+[ChatGPT] The six provider choices are as follows.
+
+  arXiv            Preprint metadata. Grouped searches across indexed fields.
+  Semantic Scholar Boolean bulk search with an open-access PDF filter.
+                   The app takes up to the configured limit from the page.
+  PubMed           Title and abstract searches with free full text and an
+                   abstract. Non-empty searches use ID lookup and metadata
+                   retrieval, with 0.4 seconds between calls.
+  OpenAlex         Title and abstract search with an open-access filter.
+                   Reconstructs inverted-index abstracts. An optional key or
+                   OPENALEX_API_KEY increases the free daily allowance.
+  ERIC             Education records with text available directly through ERIC.
+                   ChatGPT tested the API and used e_fulltextactual:1 after
+                   the apparent fulltext field returned a JSON error.
+  Europe PMC       Open-access title and abstract search, requiring abstracts.
+                   Its coverage overlaps PubMed, so PubMed IDs help deduplicate.
+
+Free full text and an open-access filter are different indicators. Neither
+establishes permission to reuse a work, and database coverage is uneven.
+
+[Combined] Rose specified the kind of research questions and asked for unique
+papers, speed, delay and restrictions. ChatGPT selected five practice topics.
+They cover factual accuracy in retrieval-augmented generation, graph neural
+networks for vulnerability detection, federated learning in medical imaging,
+quantisation and inference latency, and block-based programming education.
+
+[ChatGPT] ChatGPT used a fixed-depth test with one grouped query per source
+per question, ten records maximum, no API keys for OpenAlex or Semantic Scholar,
+and local MiniLM scoring. It ran the actual Retriever without LLM screening,
+summarisation or rephrasing to give every source the same search opportunity.
+It recorded elapsed search time, HTTP response time and delays separately.
+The script compare_sources.py is a comparison tool, separate from the normal
+approved research workflow.
+
+[ChatGPT] The comparison used transitive identifier matching across all
+records. A distinct paper is counted once across matching records. An exclusive
+paper appeared in only one source in this sample. Of 174 returned records,
+150 were distinct. arXiv and OpenAlex each returned 50 and shared 14. Their
+union was 86. Semantic Scholar completed two of five questions, returned four
+HTTP 429 responses and added 45 seconds in retry waits. The comparison took
+about 74 seconds. Limited coverage can inflate apparent exclusivity.
+
+[ChatGPT] The comparison used a PDF, a supporting CSV and JSON data. This
+extends the original report formats for a separate experiment. Standard
+research reports still use Markdown and JSON. The comparison chart shows
+observed overlap and is not a decision about the design of Rose's final
+report visuals. The experiment measures retrieval and similarity, not recall,
+confirmed eligibility or overall research quality.
+
+09  Version history and verification
+------------------------------------
+[Rose] Rose asked for the baseline to be pushed before the eligibility changes,
+with the changes on a separate branch. She later requested a merge followed
+by a new branch for the source comparison.
+
+[ChatGPT] ChatGPT recorded these milestones and excluded private reports,
+credentials, the virtual environment and unrelated project edits.
+
+  f52763b  Baseline on main. Archived original files and added chatgptsol.
+  c5f9071  Eligibility work on feature/screening-criteria, including PubMed.
+  52bfb9a  Launcher fix and fast-forward merge of screening into main.
+  20f3319  Three further sources, selection controls and comparison script.
+  f71e522  Exclusive Windows server binding on feature/source-comparison.
+
+[ChatGPT] Automated testing grew from seven tests in the first prototype to
+38 passing tests on the six-source branch. Tests covered approval, matching
+IDs, retries, deduplication, gaps, file integrity, model response validation,
+screening, provider formats, browser controls and local server startup.
+Actual search calls were checked separately. Model replies were simulated
+in automated tests. Authenticated search quotas, live model accuracy, broken
+links and withdrawals remain outside the verified results.
+
+Local evidence for this log
+---------------------------
+  README.md, agents.py, app.py, app.js, providers.py, ranking.py, screening.py,
+  sources.py, storage.py, compare_sources.py and test_prototype.py
+  reports/e0299158aa25/report.md             Initial offline demonstration
+  reports/08d9e27efe6e/report.md             Verified offline demonstration
+  reports/3010fc1e4717/report.json            Original screen-time search
+  reports/3f63b02dc46e/report.md              Saved-record screening replay
+  reports/ef949df87c47/report.json            Live sleep-question pilot
+  reports/eaed81bcbc85/report.json            Live five-question search
+  reports/4c63a894081e/report.json            Relationship-check replay
+  reports/3d79ebd1d87e/report.md              Final screening replay
+  reports/f3b5cc7973a5/report.json            Separate four-question run
+  reports/source-comparison-2026-12-30T13-06-10/
+    source-comparison.pdf, comparison.csv and data.json
+
+10  Maintaining the decision record
+-----------------------------------
+[Rose] Rose asked for this plain-text document, clear attribution and ongoing
+updates by future agents.
+
+[ChatGPT] ChatGPT created this record, linked it from README.md and placed a
+standing maintenance instruction in AGENTS.md. Future agents should append
+entries when the design changes, including changes decided in discussion.
+The record is maintained as part of project work, not by a background service.
+
+11  Checkpoint through 30 December 2026
+---------------------------------------
+[Rose] Rose asked for all changes up to this point to be documented for later
+use. This checkpoint includes the initial prototype, troubleshooting, relevance
+changes, source expansion, benchmark, launcher fixes and the documentation
+instructions. It covers the code through f71e522 and this documentation update.
+
+[ChatGPT] The following details were checked against the saved runs. They
+are separate observations, not a single set of results to add together.
+
+  Initial demo          4, 7 and 0 accepted across three questions.
+  Original live search  3, 6, 3, 4 and 12 accepted across five questions.
+  Saved-record replay   0 accepted. The sleep question had six before screening.
+  Live sleep pilot      21 records across attempts. No confirmed inclusion.
+  Fresh live search     154 records across five questions. One sleep candidate
+                        passed because both measures were reported together.
+  First re-screening    Removed that candidate because the relationship was
+                        unclear. One language review still passed.
+  Final re-screening    Removed the language review because the claim was
+                        background only. Across all five questions, 96 needed
+                        review and none passed the local rules.
+  Separate live run     Four questions. Kept apart from the screen-time tests.
+                        Its existence is recorded without assuming who ran it.
+
+[ChatGPT] The final screening replay used already retrieved records. Replaying
+the evidence tested the decision rules without repeating network requests.
+The live search and replays are preserved separately so the effect of each
+rule can be reviewed. Earlier outcomes should not be quoted as final results.
+
+[ChatGPT] The six-source comparison reported these measurements. Median time
+covers completed searches, including empty responses. It includes applicable
+retries. Exclusive means unique to one source in this particular sample.
+
+  Source              Completed     Distinct     Exclusive    Median seconds
+  arXiv                  5/5           50            35             0.64
+  OpenAlex               5/5           50            32             0.65
+  Semantic Scholar       2/5           20            19            17.01
+  PubMed                 5/5           22            18             1.18
+  Europe PMC             5/5           21            15             0.13
+  ERIC                   5/5           11             9             0.66
+
+  Overall, 128 papers appeared in only one source and 22 in multiple sources.
+  Of the 150 distinct papers, 133 reached the similarity cutoff. Three
+  OpenAlex records lacked abstracts. Four papers appeared in both PubMed and
+  Europe PMC. The two successful Semantic Scholar searches needed retries.
+  The third failed and the last two were deferred. These outcomes explain
+  why the table cannot establish which database has the most literature.
+
+[ChatGPT] The evidence supports testing arXiv and OpenAlex together as a
+starting point for computing. ERIC added coverage for programming education.
+PubMed and Europe PMC added coverage for medical imaging. These are findings
+from the practice questions and suggestions for use, not a decision by Rose
+to make any source mandatory or to remove one.
+
+[ChatGPT] A few details remain important when interpreting the implementation.
+The benchmark operates on public practice queries and bypasses the normal
+interactive approval and screening stages. It does not evaluate summary
+accuracy. The normal application still requires approval before retrieval.
+The report and data are local and excluded from Git. The comparison can be
+repeated with compare_sources.py, but timing, coverage and quotas may change.
+
+[ChatGPT] The six-source branch was verified in a browser with all six sources
+selected. The latest Windows binding fix passed the regression suite. An
+already-running process retains the server code it started with. Use the
+launcher to load a later version. This checkpoint adds documentation only.
+
+Next entry template
+-------------------
+Date and topic
+Owner [Rose], [ChatGPT], [Combined] or [Proposal]
+Question or trigger
+Options discussed and who proposed them
+Decision, who chose it and why
+Effect on the original proposal or earlier decision
+Status, evidence, tests and remaining uncertainty
