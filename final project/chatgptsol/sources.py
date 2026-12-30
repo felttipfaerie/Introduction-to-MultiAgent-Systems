@@ -97,15 +97,18 @@ def arxiv(query, limit):
 
 
 def scholar(query, limit, key=""):
+    grouped = " + " in query
     params = urlencode({
-        "query": query, "limit": limit, "openAccessPdf": "",
+        "query": query, "openAccessPdf": "",
+        **({} if grouped else {"limit": limit}),
         "fields": "title,abstract,authors,year,externalIds,url,fieldsOfStudy,isOpenAccess",
     })
-    url = "https://api.semanticscholar.org/graph/v1/paper/search?" + params
+    endpoint = "search/bulk" if grouped else "search"
+    url = "https://api.semanticscholar.org/graph/v1/paper/" + endpoint + "?" + params
     response = request(url, headers={"x-api-key": key}) if key else request(url)
     result = json.loads(response)
     rows = []
-    for paper in result.get("data", []):
+    for paper in result.get("data", [])[:limit]:
         ids = paper.get("externalIds") or {}
         rows.append({
             "title": paper.get("title"), "abstract": paper.get("abstract"),
@@ -113,5 +116,40 @@ def scholar(query, limit, key=""):
             "year": paper.get("year"), "doi": ids.get("DOI"), "arxiv": ids.get("ArXiv"),
             "url": paper.get("url"), "fields": paper.get("fieldsOfStudy") or [],
             "open_access": paper.get("isOpenAccess"),
+        })
+    return rows
+
+
+def pubmed(query, limit):
+    """Retrieve abstract metadata only, restricted to records with free full text."""
+    base = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
+    params = {"db": "pubmed", "tool": "chatgptsol", "term": query, "retmax": limit,
+              "sort": "relevance", "retmode": "json"}
+    response = json.loads(request(base + "esearch.fcgi?" + urlencode(params)))
+    result = response["esearchresult"]
+    if result.get("errorlist") or result.get("ERROR"):
+        raise ValueError("PubMed could not interpret this query.")
+    ids = result["idlist"]
+    if not ids:
+        return []
+    time.sleep(0.4)
+    params = {"db": "pubmed", "tool": "chatgptsol", "id": ",".join(ids), "retmode": "xml"}
+    root = ET.fromstring(request(base + "efetch.fcgi?" + urlencode(params)))
+    rows = []
+    for record in root.findall("PubmedArticle"):
+        citation = record.find("MedlineCitation")
+        article = citation.find("Article")
+        pmid = citation.findtext("PMID")
+        title = article.find("ArticleTitle")
+        abstract = article.findall("Abstract/AbstractText")
+        rows.append({
+            "title": "".join(title.itertext()) if title is not None else "",
+            "abstract": " ".join("".join(part.itertext()) for part in abstract),
+            "authors": [" ".join(filter(None, (a.findtext("ForeName"), a.findtext("LastName"))))
+                        for a in article.findall("AuthorList/Author")],
+            "year": article.findtext("Journal/JournalIssue/PubDate/Year") or article.findtext("ArticleDate/Year"),
+            "doi": record.findtext("PubmedData/ArticleIdList/ArticleId[@IdType='doi']"),
+            "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+            "fields": [d.text for d in citation.findall("MeshHeadingList/MeshHeading/DescriptorName")],
         })
     return rows

@@ -36,13 +36,14 @@
     <h2 tabindex="-1">Review the plan</h2>
     <p>Edit the questions to match your scope. The Planner can rephrase a question twice if fewer than three distinct papers qualify.</p>
     <fieldset id="review">
+      <p id="criteria-help" hidden>Check all three requirements for each question. Separate alternative search terms with |. Only papers that meet every requirement and the cutoff count toward three. Unclear cases appear under Needs review.</p>
       <div id="questions"></div>
       <button type="button" class="secondary" id="add">Add question</button>
       <div class="settings">
         <label>Cosine similarity cutoff<input id="cutoff" type="number" step="0.01" value="0.40" min="-1" max="1" required></label>
         <label>Records per source per attempt<input id="limit" type="number" value="10" min="1" max="100" required></label>
       </div>
-      <p>Each title and abstract is scored against the approved question. Scores at or above the cutoff qualify.</p>
+      <p>Each title and abstract is scored against the approved question. Papers must reach the cutoff.</p>
       <button id="approve">Approve plan and search</button>
     </fieldset>
   </form>

@@ -29,7 +29,13 @@ def approved(data):
         raise ValueError("Check the cutoff and per-source limit.")
     if data["demo"] and topic != TOPIC:
         raise ValueError("Use the fixed demo topic.")
-    return Plan(topic, questions, cutoff, limit, data["demo"])
+    criteria = tuple(tuple(c.strip() for c in group) for group in data.get("criteria", []))
+    if not data["demo"] and (len(criteria) != len(questions) or any(
+        len(group) != 3 or any(not c or len(c) > 250 or '"' in c or not c.strip("| ") for c in group)
+        for group in criteria
+    )):
+        raise ValueError("Check all three criteria for each question. Use | between alternatives and omit quotation marks.")
+    return Plan(topic, questions, cutoff, limit, data["demo"], criteria)
 
 
 def worker(job, data):
@@ -77,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             mime = "text/javascript" if self.path.endswith(".js") else "text/css"
             return self.send((ROOT / self.path[1:]).read_bytes(), mime)
         if self.path == "/config":
-            return self.send({"topic": TOPIC, "app": "chatgptsol", "scholar_key_supported": True})
+            return self.send({"topic": TOPIC, "app": "chatgptsol", "scholar_key_supported": True, "screening_supported": True})
         parts = self.path.split("/")
         if len(parts) == 4 and parts[1] == "reports" and parts[3] in ("report.md", "report.json"):
             run_id, filename = parts[2:]

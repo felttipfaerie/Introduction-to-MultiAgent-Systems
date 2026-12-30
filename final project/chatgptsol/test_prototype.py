@@ -5,6 +5,7 @@ import pytest
 
 import app
 import ranking
+import screening
 from agents import Plan, Planner
 from providers import Providers, TOPIC, QUESTIONS
 from sources import scholar
@@ -101,6 +102,7 @@ def test_scholar_rate_limit(monkeypatch, header, delays):
     monkeypatch.setattr("sources.time.monotonic", lambda: 1000 + sum(sleeps))
     providers = Providers(False)
     providers.sources["arXiv"] = lambda query, limit: [{"title": "ArXiv result"}]
+    providers.sources.pop("PubMed")
     question = {"id": "Q1", "records": []}
     attempts = []
     for number in [1, 2]:
@@ -119,16 +121,17 @@ def test_scholar_rate_limit(monkeypatch, header, delays):
 def test_llm_fallback(monkeypatch):
     from urllib.error import HTTPError
     requests = []
+    planned = [{"question": q, "criteria": ["transformers", "language models", "efficiency"]} for q in QUESTIONS]
 
     def request(url, payload, headers=None):
         requests.append((url, payload["model"]))
         if headers:
             raise HTTPError(url, 401, "Invalid key", {}, None)
-        return json.dumps({"message": {"content": json.dumps({"questions": QUESTIONS})}}).encode()
+        return json.dumps({"message": {"content": json.dumps({"questions": planned})}}).encode()
 
     monkeypatch.setattr("sources.request", request)
     log = []
-    assert Providers(False, "test-key").plan(TOPIC, log.append) == QUESTIONS
+    assert Providers(False, "test-key").plan(TOPIC, log.append) == planned
     assert [model for _, model in requests] == ["openai/gpt-oss-120b", "llama3.2"]
     assert "test-key" not in str(log)
 
@@ -159,6 +162,129 @@ def test_live_summary(monkeypatch):
     monkeypatch.setattr("sources.request", request)
     result = Providers(False, "test-key").summarize({"title": "Models", "abstract": "Comparison"}, print)
     assert result == ("The authors compare two models.", "openai/gpt-oss-120b")
+
+
+SLEEP = "What is the relationship between screen time duration and sleep quality in children under 5?"
+CRITERIA = ("Children under 5", "Screen time", "sleep quality")
+
+
+@pytest.mark.parametrize("source", ["arXiv", "Semantic Scholar", "PubMed"])
+def test_grouped_search(source):
+    queries = [screening.query_for(source, CRITERIA, n) for n in range(1, 4)]
+    assert len(set(queries)) == 3
+    for query in queries:
+        assert all(term.casefold() in query.casefold() for term in CRITERIA)
+        assert query.count(" + " if source == "Semantic Scholar" else " AND ") >= 2
+        assert (" | " if source == "Semantic Scholar" else " OR ") in query
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Participants aged 6 to 17 years", screening.EXCLUDED),
+    ("Participants were young adults.", screening.EXCLUDED),
+    ("Children aged 2–5 years", screening.UNCLEAR),
+    ("Children aged 24 to 72 months", screening.UNCLEAR),
+    ("Children aged 3–4 years", screening.MEETS),
+    ("Children aged 6–48 months", screening.MEETS),
+    ("Preschool children", screening.UNCLEAR),
+    ("WHO guidelines for children under 5 years.", screening.UNCLEAR),
+    ("Children aged 4 years 9 months to 5 years 3 months.", screening.UNCLEAR),
+])
+def test_age_limits(text, expected):
+    result = screening.age_check(text)
+    assert result["status"] == expected
+    assert result["quote"] in text
+
+
+def test_screening_requires_verified_evidence(monkeypatch):
+    paper = {"abstract": "The participants were children aged 3–4 years. We measured screen time."}
+    items = [{"status": "Meets", "quote": value} for value in ("aged 3–4 years", "screen time", "sleep quality")]
+    content = json.dumps({"checks": items})
+    monkeypatch.setattr("sources.request", lambda *args: json.dumps(
+        {"choices": [{"message": {"content": content}}]}).encode())
+    checks, model = Providers(False, "test-key").screen(paper, CRITERIA, print)
+    assert [item["status"] for item in checks] == [screening.MEETS, screening.MEETS, screening.UNCLEAR]
+
+
+def test_measurements_alone_do_not_establish_relationship():
+    text = "Children aged 3–4 years participated. Screen time and sleep quality were assessed via parent questionnaire."
+    checks = screening.local_checks(CRITERIA, text)
+    assert [c["status"] for c in checks] == [screening.MEETS, screening.UNCLEAR, screening.UNCLEAR]
+
+
+def test_background_evidence_does_not_establish_outcome():
+    text = ("Research suggests that screen time is linked to language development. "
+            "This review examined correlates of screen time in children aged 0–36 months.")
+    checks = screening.local_checks(("Children under 5", "Screen time", "language development"), text)
+    assert checks[-1]["status"] == screening.UNCLEAR
+
+
+def test_eligibility_controls_retry(monkeypatch, tmp_path):
+    p = Providers(False)
+    p.local_available = False
+    p.sources = {"arXiv": None}
+    p.rephrase = lambda question, previous, log: "Reworded question"
+    p.summarize = lambda paper, log: ("Excerpt", "Sample")
+    monkeypatch.setattr(ranking, "rank", lambda question, rows: [.8] * len(rows))
+    records = [
+        "We examined the relationship between screen time and sleep quality in young adults.",
+        "We examined the relationship between screen time and sleep quality in children aged 2–6 years.",
+        "We studied children aged 3–4 years. We measured vitamin D.",
+    ]
+    accepted = "We examined the association between screen time and sleep quality in children aged 3–4 years."
+
+    def search(name, query, limit, log):
+        batch = records if "preschool" not in query else [accepted] * 3
+        return [{"url": f"https://arxiv.org/abs/{i}", "title": f"Paper {i}", "abstract": text, "year": 2024}
+                for i, text in enumerate(batch, 1 if batch is records else 4)]
+
+    p.search = search
+    plan = Plan(SLEEP, (SLEEP,), .4, 10, False, (CRITERIA,))
+    report = Planner(p, tmp_path).run(plan)
+    q = report["questions"][0]
+    assert [a["included_total"] for a in q["attempts"]] == [0, 3]
+    assert [p["decision"] for p in q["records"][:3]] == ["Excluded by criteria", "Needs review", "Needs review"]
+    assert not q["gap"]
+    assert all(r["summary"] for r in q["records"][3:])
+    assert "young adults" in (tmp_path / report["run_id"] / "report.md").read_text(encoding="utf-8")
+
+
+def test_live_review_form(tmp_path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+
+    monkeypatch.setattr(app, "OUTPUT", tmp_path)
+    monkeypatch.setattr(Providers, "plan", lambda self, topic, log: [{"question": SLEEP, "criteria": CRITERIA}])
+    monkeypatch.setattr(Providers, "rephrase", lambda self, question, previous, log: question)
+    monkeypatch.setattr(Providers, "search", lambda self, source, query, limit, log: [
+        {"title": "Mixed ages", "year": 2024, "url": "https://arxiv.org/abs/1234",
+         "abstract": "Children aged 2 to 6 years. Screen time and sleep quality were measured."}
+    ] if source == "arXiv" else [])
+    monkeypatch.setattr(Providers, "screen", lambda self, paper, criteria, log, question:
+                        (screening.local_checks(criteria, paper["abstract"]), "Local checks"))
+    monkeypatch.setattr(ranking, "rank", lambda question, rows: [.8] * len(rows))
+    with app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler) as server, sync_playwright() as pw:
+        Thread(target=server.serve_forever, daemon=True).start()
+        browser = pw.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 850})
+            page.goto(f"http://127.0.0.1:{server.server_port}")
+            page.locator('[value="live"]').check()
+            page.locator("#topic").fill(SLEEP)
+            page.locator("#propose").click()
+            page.wait_for_selector(".criteria")
+            assert page.locator(".criteria input").count() == 3
+            page.locator(".criteria input").last.fill("Sleep quality | sleep disorders")
+            assert not list(tmp_path.iterdir())
+            page.locator("#approve").click()
+            page.wait_for_selector("#results")
+            assert "0 qualifying papers" in page.locator("#report").inner_text()
+            page.get_by_text("Needs review (1)", exact=False).first.click()
+            assert "aged 2 to 6 years" in page.locator("#report").inner_text()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            saved = json.loads(next(tmp_path.glob("*/report.json")).read_text(encoding="utf-8"))
+            assert saved["questions"][0]["criteria"][2] == "Sleep quality | sleep disorders"
+        finally:
+            browser.close()
+            server.shutdown()
 
 
 def test_browser(tmp_path, monkeypatch):

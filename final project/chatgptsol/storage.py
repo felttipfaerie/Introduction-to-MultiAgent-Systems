@@ -18,6 +18,8 @@ def markdown(report):
     for q in report["questions"]:
         rows = {r["id"]: r for r in q["records"]}
         lines += ["", f'## {q["id"]} · {escape(q["approved"])}', ""]
+        if q["criteria"]:
+            lines += ["Required criteria", ""] + [f"- {escape(c)}" for c in q["criteria"]]
         if q["gap"]:
             lines.append("**Evidence gap** · Fewer than three distinct papers qualified in this search. Other literature may exist.")
         for a in q["attempts"]:
@@ -34,6 +36,9 @@ def markdown(report):
         for row in rows.values():
             score = "Unscored" if row["score"] is None else f'{row["score"]:.4f}'
             lines.append(f'- {row["id"]} · {row["source"]} · {score} · {row["decision"]} · {escape(row["title"])}')
+            for criterion, check in zip(q["criteria"], row.get("checks", [])):
+                evidence = f'“{escape(check["quote"])}”' if check["quote"] else "No supporting quote"
+                lines.append(f'  - {escape(criterion)} · {check["status"]} · {evidence} · {escape(check["reason"])}')
     return "\n".join(lines) + "\n"
 
 

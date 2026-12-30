@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import ranking
+import screening
 from sources import RateLimited
 from storage import Storage
 
@@ -17,12 +18,7 @@ class Plan:
     cutoff: float
     limit: int
     demo: bool
-
-
-def keywords(question):
-    words = re.findall(r"[a-zA-Z0-9]+", question.lower())
-    skip = set("how what which where when why are does do can is the of a an for to and in with on by".split())
-    return list(dict.fromkeys(w for w in words if w not in skip))[:10] or words[:1]
+    criteria: tuple = ()
 
 
 class Retriever:
@@ -30,13 +26,9 @@ class Retriever:
         self.providers = providers
 
     def search(self, question, attempt, limit, log):
-        terms = keywords(attempt["wording"])
         for name in self.providers.sources:
-            query = " ".join(terms)
-            if name == "arXiv":
-                query = " OR ".join("all:" + word for word in terms)
-            if self.providers.demo:
-                query = "Fixed sample"
+            query = screening.query_for(name, question.get("criteria") or (attempt["wording"],),
+                                        attempt["number"], attempt["wording"])
             call = {"source": name, "query": query, "status": "ok", "count": 0}
             attempt["searches"].append(call)
             log("Retriever", "ask", f"{name} · {query}")
@@ -78,7 +70,7 @@ class Processor:
             row["abstract"] = " ".join((row.get("abstract") or "").split())
             row["score"] = None
             url = urlsplit(row.get("url") or "")
-            if url.scheme != "https" or url.hostname not in ("arxiv.org", "www.semanticscholar.org", "semanticscholar.org"):
+            if url.scheme != "https" or url.hostname not in ("arxiv.org", "www.semanticscholar.org", "semanticscholar.org", "pubmed.ncbi.nlm.nih.gov"):
                 row["decision"] = "Invalid source link"
             elif row.get("open_access") is False:
                 row["decision"] = "Access restricted"
@@ -97,14 +89,27 @@ class Processor:
         if candidates:
             scores = ranking.rank(question["approved"], candidates)
             for row, score in zip(candidates, scores, strict=True):
-                row.update(score=score, decision="Included" if score >= cutoff else "Below cutoff")
+                row["score"] = score
+                criteria = question["criteria"]
+                if criteria and "checks" not in row:
+                    log("Processor", "request", "Checking eligibility · " + row["title"])
+                    row["checks"], row["screening_method"] = self.providers.screen(
+                        row, criteria, lambda msg: log("Processor", "inform", msg), question["approved"])
+                statuses = {c["status"] for c in row.get("checks", [])}
+                if screening.EXCLUDED in statuses:
+                    row["decision"] = "Excluded by criteria"
+                elif screening.UNCLEAR in statuses:
+                    row["decision"] = "Needs review"
+                else:
+                    row["decision"] = "Included" if score >= cutoff else "Below cutoff"
+                log("Processor", "tell", f'{row["id"]} · {row["decision"]} · {score:.3f}')
         originals = {row["id"]: row for row in candidates}
         for row in question["records"]:
             if row.get("duplicate_of"):
                 row["score"] = originals[row["duplicate_of"]]["score"]
         papers = sorted((r for r in candidates if r["decision"] == "Included"),
                         key=lambda r: r["score"], reverse=True)
-        log("Processor", "tell", f"{len(papers)} distinct papers meet the cutoff")
+        log("Processor", "tell", f"{len(papers)} distinct papers meet the search requirements")
         return papers
 
     def summarize(self, papers, log):
@@ -137,7 +142,8 @@ class Planner:
                 report["messages"].append(event)
                 progress(event)
 
-            question = {"id": qid, "approved": wording, "attempts": [], "records": []}
+            criteria = plan.criteria[index - 1] if plan.criteria else (() if plan.demo else screening.suggestions(wording))
+            question = {"id": qid, "approved": wording, "criteria": list(criteria), "attempts": [], "records": []}
             report["questions"].append(question)
             log("Planner", "request", "Approved · " + wording, "Retriever")
             for number in range(1, 4):
@@ -148,7 +154,10 @@ class Planner:
                             lambda msg: log("Planner", "inform", msg))
                     except RuntimeError as error:
                         log("Planner", "failure", str(error))
-                        break
+                        if not criteria:
+                            break
+                        wording = " AND ".join(" OR ".join(screening.terms(c)[:number * 2]) for c in criteria)
+                        log("Planner", "inform", "Using approved search alternatives without the LLM.")
                     log("Planner", "request", "Rephrased · " + wording, "Retriever")
                 attempt = {"number": number, "wording": wording, "searches": []}
                 question["attempts"].append(attempt)

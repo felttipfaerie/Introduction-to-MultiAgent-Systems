@@ -17,10 +17,11 @@ function changeMode() {
   el("credential").hidden = demo();
   el("notice").textContent = demo()
     ? "Try a fixed set of 12 arXiv papers. The demo uses local MiniLM scores, prepared questions and abstract excerpts. Each attempt reuses the sample."
-    : "Groq receives the topic and selected abstracts when a key is available. Ollama can run locally. Both arXiv and Semantic Scholar receive search terms after approval.";
+    : "Groq receives the topic and candidate abstracts for screening when a key is available. Ollama can run locally. arXiv, Semantic Scholar and PubMed receive search terms after approval.";
 }
 
-function addQuestion(text = "") {
+function addQuestion(item = "") {
+  const text = typeof item === "string" ? item : item.question;
   const row = node("div", "", el("questions"));
   row.className = "question";
   const label = node("label", "", row);
@@ -38,6 +39,19 @@ function addQuestion(text = "") {
     renumber();
     el("add").focus();
   };
+  if (!demo()) {
+    const criteria = node("div", "", row);
+    criteria.className = "criteria";
+    ["Population or setting", "Exposure or method", "Outcome"].forEach((name, i) => {
+      const label = node("label", name, criteria);
+      const input = node("input", "", label);
+      input.type = "text";
+      input.maxLength = 250;
+      input.required = true;
+      input.value = item.criteria?.[i] || "";
+      input.placeholder = "Required concept";
+    });
+  }
   renumber();
   if (!text) field.focus();
 }
@@ -149,6 +163,7 @@ async function submit(path, details) {
   if (path === "/plan") {
     el("questions").replaceChildren();
     result.forEach(addQuestion);
+    el("criteria-help").hidden = demo();
     el("plan").hidden = false;
     el("plan").querySelector("h2").focus();
     return;
@@ -171,9 +186,21 @@ el("plan").onsubmit = event => {
   event.preventDefault();
   submit("/approve", {
     approved: true, questions: Array.from(document.querySelectorAll(".question textarea"), f => f.value),
+    criteria: Array.from(document.querySelectorAll(".criteria"), group =>
+      Array.from(group.querySelectorAll("input"), input => input.value)),
     cutoff: Number(el("cutoff").value), limit: Number(el("limit").value)
   });
 };
+
+function showChecks(paper, question, parent) {
+  if (!paper.checks) return;
+  const list = node("ul", "", parent);
+  for (const [i, check] of paper.checks.entries()) {
+    const quote = check.quote ? "“" + check.quote + "”" : "No supporting quote";
+    node("li", [question.criteria[i], check.status, quote, check.reason].join(" · "), list);
+  }
+  node("small", "Screening · " + paper.screening_method, parent);
+}
 
 function render(report) {
   const folder = "reports/" + report.run_id + "/";
@@ -185,6 +212,7 @@ function render(report) {
   for (const q of report.questions) {
     const section = node("article", "", el("report"));
     node("h3", q.id + " · " + q.approved, section);
+    if (q.criteria?.length) node("p", "Required · " + q.criteria.join(" · "), section);
     const status = node("p", q.ranked_ids.length + " qualifying papers" +
       (q.gap ? " · Evidence gap" : ""), section);
     if (q.gap) status.className = "gap";
@@ -210,11 +238,24 @@ function render(report) {
       node("summary", "Original abstract", abstract);
       node("p", paper.abstract, abstract);
     }
+    const review = q.records.filter(r => r.decision === "Needs review");
+    if (review.length) {
+      const list = node("details", "", section);
+      node("summary", "Needs review (" + review.length + ") · excluded from the count", list);
+      for (const paper of review) {
+        const link = node("a", paper.title, node("p", "", list));
+        link.href = paper.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        showChecks(paper, q, list);
+      }
+    }
     const audit = node("details", "", section);
     node("summary", "All scores and exclusions (" + q.records.length + ")", audit);
     for (const r of q.records) {
       const score = r.score === null ? "Unscored" : r.score.toFixed(4);
       node("p", [r.id, r.source, score, r.decision, r.title].join(" · "), audit);
+      showChecks(r, q, audit);
     }
   }
   el("progress").hidden = false;
@@ -244,4 +285,8 @@ request("/config").then(config => {
   el("scholar-note").hidden = !!config.scholar_key_supported;
   changeMode();
   el("inputs").disabled = false;
+  if (!config.screening_supported) {
+    el("inputs").disabled = true;
+    showError("Restart Start.cmd to use the updated eligibility checks.");
+  }
 }).catch(error => showError("Loading the workspace · " + error.message));

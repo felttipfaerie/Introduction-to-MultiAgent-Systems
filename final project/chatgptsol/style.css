@@ -58,6 +58,9 @@ button:hover, .actions a:hover { background: #004e47 }
 button:disabled { opacity: .6; cursor: wait }
 .secondary { background: white; color: #005e55 }
 .secondary:hover { color: white }
+.question { padding: 14px 0; border-top: 1px solid #d5e0e5 }
+.criteria { flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px }
+.criteria label { font-size: .92rem }
 .settings { margin-top: 20px; align-items: stretch }
 .settings label, .question label { flex: 1 1 220px }
 small { color: #445e6f; display: block; font-size: .9rem; font-weight: 400 }
