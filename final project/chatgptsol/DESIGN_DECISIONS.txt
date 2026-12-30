@@ -815,6 +815,125 @@ passed. The tests use simulated service responses. Local reports and keys
 are excluded from the prototype commit. The separate parse-tree reflection
 edit belongs in its own commit on main.
 
+22  Model and hosting options for review
+----------------------------------------
+Date 30 December 2026
+
+[Rose] Rose asked for the advantages and disadvantages of Llama and Groq
+and other alternatives to consider.
+
+[Proposal] ChatGPT compared local Llama 3.2 3B through Ollama with Groq's
+hosted GPT-OSS 120B. The laptop has about 32 GB of RAM and an RTX 4070
+Laptop GPU with 8 GB of graphics memory. The app can use one request per
+eligible screening candidate and one per summary, in addition to planning
+and rephrasing. Groq lists 100 daily requests for this model on the free
+plan. The actual organisation limit is account-specific.
+
+[Proposal] Keep Groq for planning and evaluate local Qwen3 8B alongside
+Llama 3.2 for screening. The 5.2 GB Qwen download leaves more graphics
+memory headroom than a 14 GB GPT-OSS 20B download. A local model avoids
+hosted inference limits. Another option is to batch screening requests
+with paper IDs and verify each quotation against its own abstract. Compare
+models on the same saved cases for age errors, missing evidence, quote
+accuracy, valid responses and elapsed time. No model quality or speed
+comparison has been run. No change to the chosen models, installation,
+routing or screening rules has been approved or implemented.
+
+References https://console.groq.com/docs/rate-limits
+           https://ollama.com/library/llama3.2
+           https://ollama.com/library/qwen3
+           https://ollama.com/library/gpt-oss
+
+23  Browser deployment options
+------------------------------
+Date 30 December 2026
+
+[Rose] Rose asked about other options and running the assistant in a browser.
+
+[Proposal] The current browser interface depends on the local Python server
+started by Start.cmd. ChatGPT outlined three options for consideration.
+Hosting the server behind an authenticated website would preserve the
+Python agents, approval gate, shared request timing and report checks.
+A hybrid could keep the search APIs and shared keys on a small server while
+running Llama 3.2 3B through WebLLM and MiniLM through Transformers.js in
+the browser. Chrome's built-in Gemini Nano is another local option on
+supported devices. Browser inference still needs a first model download.
+A browser-only demo could use the sample data and download both reports.
+
+[Proposal] A live browser-only version would need to verify cross-origin
+access for each search endpoint and avoid including shared service keys in
+browser code. Browser storage and downloads would replace local server
+folders. Compare browser scores and screening decisions against saved cases
+before changing the implementation. No browser model, hosting service or
+new deployment has been selected, installed or tested.
+
+References https://webllm.mlc.ai/docs/
+           https://developer.chrome.com/docs/ai/prompt-api
+           https://huggingface.co/Xenova/all-MiniLM-L6-v2
+           https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS
+           https://console.groq.com/docs/production-readiness/security-onboarding
+
+24  Alternatives to Python
+--------------------------
+Date 30 December 2026
+
+[Rose] Rose asked about languages other than Python for the browser options.
+
+[Proposal] The draft chose Python for transparent agent logic. ChatGPT
+suggested TypeScript on Node.js as the closest fit for the current JavaScript
+interface and four explicit agent roles. A Node server could handle search
+keys, pacing and report verification while Transformers.js runs MiniLM
+on the server or in the browser. Plain JavaScript and C# with ASP.NET Core
+and ONNX Runtime are other options. A browser-only implementation would
+have the search and storage limitations described in entry 23.
+
+[Proposal] Before a language change, compare scores, eligibility decisions,
+source counts and report contents on the same saved cases. Check scores near
+the 0.40 cutoff because changing inference runtimes can affect rankings.
+No migration was requested or tested. Python remains the implementation.
+
+References https://nodejs.org/api/typescript.html
+           https://huggingface.co/docs/transformers.js/en/tutorials/node
+           https://onnxruntime.ai/docs/get-started/with-csharp.html
+
+25  Website access
+------------------
+Date 30 December 2026
+
+[Rose] Rose asked about making the prototype available as a website.
+
+[Proposal] For live searches, ChatGPT suggested hosting the current browser
+interface and Python agents together on a web service behind a sign-in page.
+Use a production web server in place of the local-only HTTP handler. Keep
+service keys on the server and restrict each run and report to its owner.
+The current app accepts one active job across the server, so simultaneous
+visitors would require a queue or separate job handling. Hosting would
+still use the configured Groq quota. The laptop's Ollama would be outside
+the hosted environment.
+
+[Proposal] A static demonstration could instead use the sample and browser
+scoring described in entry 23. GitHub Pages cannot run the current Python
+backend. No hosting provider, access policy or deployment was selected.
+
+References https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+           https://docs.python.org/3/library/http.server.html
+           https://render.com/docs/web-services
+
+26  Retain local hosting
+------------------------
+Date 30 December 2026
+
+[Rose] Rose chose to keep the assistant locally hosted after considering
+the browser and website options in entries 23 to 25. She considered the
+security risks of a hosted browser application too high. She also expected
+limited website capacity if all visitors' requests used the same Groq key.
+
+[ChatGPT] The existing launcher already serves the browser interface on
+127.0.0.1. Each local installation can use a session key or its own
+GROQ_API_KEY environment variable. Live searches still contact the selected
+sources and Groq remains subject to its account limits. No deployment or
+application change was required.
+
 Next entry template
 -------------------
 Date and topic
