@@ -222,7 +222,9 @@ function render(report) {
     for (const attempt of q.attempts) {
       node("p", "Attempt " + attempt.number + " · " + attempt.wording, section);
       for (const call of attempt.searches) {
-        const info = node("small", call.source + " · " + (call.error || call.count + " records") +
+        const result = call.reused_from ? "Reused attempt " + call.reused_from + " · " + call.count + " records"
+          : call.error || call.count + " records";
+        const info = node("small", call.source + " · " + result +
           " · " + (call.elapsed_seconds ?? "—") + " s · " + call.query, section);
         if (call.error) info.className = "gap";
       }
@@ -270,7 +272,7 @@ function render(report) {
     const names = [...new Set(failed.map(s => s.source))].join(", ");
     warnings.push("Search coverage was incomplete (" + names + "). Check the affected attempts below before interpreting gaps.");
     if (failed.some(s => s.source === "Semantic Scholar" && s.error.includes("429"))) {
-      warnings.push("Semantic Scholar limited requests. Wait before retrying or use a Semantic Scholar API key for a separate quota.");
+      warnings.push("Semantic Scholar limited requests. Check the wait time on the affected search before retrying.");
     }
   }
   if (excerpts) warnings.push("Some summaries use abstract excerpts because the language models were unavailable.");

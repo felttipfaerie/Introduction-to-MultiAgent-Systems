@@ -1,22 +1,28 @@
 """Read metadata only. Each source returns the same fields, including missing values."""
-from html import unescape
 import json
-import re
 import math
+import re
 import time
+from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
+from pathlib import Path
+from tempfile import gettempdir
+
+from filelock import FileLock
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, parse_qs, urlsplit
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
 
-def request(url, payload=None, headers=None):
+def request(url, payload=None, headers=None, *, response_headers=None):
     data = json.dumps(payload).encode() if payload is not None else None
     headers = {"User-Agent": "ResearchAssistant/0.1 (local research prototype)", **(headers or {})}
     if data:
         headers["Content-Type"] = "application/json"
     with urlopen(Request(url, data, headers), timeout=40) as response:
+        if response_headers is not None:
+            response_headers.update((key.lower(), value) for key, value in response.headers.items())
         return response.read()
 
 
@@ -27,9 +33,9 @@ class RateLimited(RuntimeError):
 
 
 def retry_after(headers):
-    value = headers.get("Retry-After", "").strip() if headers else ""
-    if value.isdigit():
-        return int(value)
+    value = next((v.strip() for k, v in (headers or {}).items() if k.lower() == "retry-after"), "")
+    if re.fullmatch(r"\d+(?:\.\d+)?", value):
+        return math.ceil(float(value))
     if value:
         try:
             return max(0, math.ceil(parsedate_to_datetime(value).timestamp() - time.time()))
@@ -38,7 +44,7 @@ def retry_after(headers):
     return 0
 
 
-def retry(call, log, rate_delay=4):
+def retry(call, log, rate_delay=4, *, local=False):
     for attempt in range(2):
         try:
             return call()
@@ -60,6 +66,8 @@ def retry(call, log, rate_delay=4):
                 reason = "The service did not respond within 40 seconds"
             elif isinstance(cause, ConnectionRefusedError):
                 reason = "Connection refused. Check that the service is running"
+                if local:
+                    raise RuntimeError("Connection refused on 127.0.0.1:11434. Start Ollama with llama3.2") from error
             elif isinstance(error, OSError):
                 reason = "Could not reach the service. Check the connection"
             else:
@@ -77,9 +85,143 @@ def retry(call, log, rate_delay=4):
             time.sleep(delay)
 
 
+# The launcher, comparison and key checker can run in separate processes.
+# Use the same monotonic clock for each provider, without storing credentials.
+RATE_DIR = Path(gettempdir())
+INTERVALS = {"arXiv": 3.1, "Semantic Scholar": 1.1, "Groq": 6.2}
+
+
+def interval_for(service, url):
+    if service != "OpenAlex":
+        return INTERVALS[service]
+    params = parse_qs(urlsplit(url).query)
+    query = params.get("search.title_and_abstract", [""])[0]
+    operators = re.findall(r"\b(?:AND|OR|NOT)\b", re.sub(r'"[^"]*"', "", query))
+    if len(operators) > 5:
+        return 0.55 if params.get("api_key") else 1.1
+    return 0.04 if params.get("api_key") else 0.11
+
+
+def groq_seconds(value):
+    """Groq reset headers can contain durations such as 2m59.56s."""
+    match = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?", value or "")
+    if not match:
+        return 0
+    hours, minutes, seconds = match.groups()
+    return int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds or 0)
+
+
+def quota_wait(service, headers, token_estimate=0):
+    """Use only the provider's numeric counters and durations."""
+    if service == "Groq":
+        if headers.get("x-ratelimit-remaining-requests") == "0":
+            return groq_seconds(headers.get("x-ratelimit-reset-requests")) or 60
+        remaining = headers.get("x-ratelimit-remaining-tokens", "")
+        if remaining.isdigit() and int(remaining) < token_estimate:
+            return groq_seconds(headers.get("x-ratelimit-reset-tokens"))
+    if service == "OpenAlex" and headers.get("x-ratelimit-remaining") == "0":
+        reset = headers.get("x-ratelimit-reset", "")
+        return int(reset) if reset.isdigit() else 60
+    return 0
+
+
+def groq_pause(seconds, daily=False):
+    reset = datetime.now() + timedelta(seconds=seconds)
+    label = "Daily request limit reached" if daily else "Quota pause"
+    return RateLimited(f"{label}. Retry after {reset:%d %b %Y at %H:%M:%S} local time", seconds)
+
+
+def paced_request(service, url, payload=None, headers=None):
+    """Keep calls sequential per provider and share pacing across local tools."""
+    clock = RATE_DIR / f"chatgptsol-{service.lower().replace(' ', '-')}.rate"
+    with FileLock(str(clock) + ".lock", timeout=45):
+        try:
+            state = json.loads(clock.read_text(encoding="ascii"))
+        except (FileNotFoundError, ValueError):
+            state = {}
+        now = time.monotonic()
+        last = state.get("last", 0)
+        if last > now:  # Monotonic time restarted after a reboot.
+            state = {}
+            last = 0
+
+        wait = max(0, last + interval_for(service, url) - now, state.get("resume", 0) - now)
+        if service == "Groq" and state.get("token_reset", 0) > now:
+            # A conservative estimate, not the model's exact token count.
+            prompt_size = len(json.dumps(payload["messages"], ensure_ascii=False).encode("utf-8"))
+            estimate = math.ceil(prompt_size / 3) + payload["max_completion_tokens"]
+            if state["tokens"] < estimate:
+                wait = max(wait, state["token_reset"] - now)
+        if service == "Groq" and wait > 60:
+            daily = state.get("daily_limit", False)
+            # Older timing files recorded a successful daily reset as resume without a 429.
+            if "daily_limit" not in state and not state.get("paused") and state.get("resume", 0) > now:
+                daily = True
+            raise groq_pause(math.ceil(wait), daily)
+        if wait > 0 and state.get("paused"):
+            seconds = math.ceil(wait)
+            raise RateLimited(f"{service} paused after HTTP 429. Retry in {seconds}s.", seconds)
+        if wait > 60:
+            seconds = math.ceil(wait)
+            raise RateLimited(f"{service} quota pause. Retry in {seconds}s.", seconds)
+        if wait:
+            time.sleep(wait)
+        previous_limit = state.get("limited_at")
+        state = {"last": time.monotonic()}
+        clock.write_text(json.dumps(state), encoding="ascii")
+
+        limits = {}
+        try:
+            if service == "Groq":
+                result = request(url, payload, headers, response_headers=limits)
+            elif service == "OpenAlex":
+                result = request(url, response_headers=limits)
+            elif headers:
+                result = request(url, headers=headers)
+            else:
+                result = request(url)
+        except HTTPError as error:
+            if error.code == 429:
+                response_headers = {k.lower(): v for k, v in (error.headers or {}).items()}
+                delay = max(retry_after(error.headers), quota_wait(service, response_headers),
+                            15 if service == "Semantic Scholar" else 4)
+                now = time.monotonic()
+                # A second 429 within a minute pauses all local callers, including the key checker.
+                repeated = previous_limit is not None and now - previous_limit <= 60
+                if repeated:
+                    delay = max(60, delay)
+                state.update(limited_at=now, resume=now + delay, paused=repeated or delay > 60)
+                if service == "Groq":
+                    state["daily_limit"] = response_headers.get("x-ratelimit-remaining-requests") == "0"
+                clock.write_text(json.dumps(state), encoding="ascii")
+                if delay > 60 and service == "Groq":
+                    raise groq_pause(math.ceil(delay), state["daily_limit"]) from error
+                if delay > 60:
+                    raise RateLimited(f"HTTP 429. {service} requires a wait of {math.ceil(delay)}s",
+                                      math.ceil(delay)) from error
+                if repeated:
+                    raise RateLimited("Repeated rate limit (HTTP 429)", 60) from error
+            raise
+
+        now = time.monotonic()
+        if service == "Groq":
+            remaining = limits.get("x-ratelimit-remaining-tokens", "")
+            if remaining.isdigit():
+                state["tokens"] = int(remaining)
+                state["token_reset"] = now + groq_seconds(limits.get("x-ratelimit-reset-tokens"))
+        delay = quota_wait(service, limits)
+        if delay:
+            state["resume"] = now + delay
+            if service == "Groq":
+                state["daily_limit"] = True
+        if len(state) > 1:
+            clock.write_text(json.dumps(state), encoding="ascii")
+        return result
+
+
 def arxiv(query, limit):
     params = urlencode({"search_query": query, "max_results": limit, "sortBy": "relevance"})
-    feed = ET.fromstring(request("https://export.arxiv.org/api/query?" + params))
+    feed = ET.fromstring(paced_request("arXiv", "https://export.arxiv.org/api/query?" + params))
     ns = {"a": "http://www.w3.org/2005/Atom", "ar": "http://arxiv.org/schemas/atom"}
     rows = []
     for entry in feed.findall("a:entry", ns):
@@ -107,7 +249,7 @@ def scholar(query, limit, key=""):
     })
     endpoint = "search/bulk" if grouped else "search"
     url = "https://api.semanticscholar.org/graph/v1/paper/" + endpoint + "?" + params
-    response = request(url, headers={"x-api-key": key}) if key else request(url)
+    response = paced_request("Semantic Scholar", url, headers={"x-api-key": key} if key else None)
     result = json.loads(response)
     rows = []
     for paper in result["data"][:limit]:
@@ -119,41 +261,6 @@ def scholar(query, limit, key=""):
             "year": paper.get("year"), "doi": ids.get("DOI"), "arxiv": ids.get("ArXiv"),
             "url": paper.get("url"), "fields": paper.get("fieldsOfStudy") or [],
             "open_access": paper.get("isOpenAccess"),
-        })
-    return rows
-
-
-def pubmed(query, limit):
-    """Retrieve abstract metadata only, restricted to records with free full text."""
-    base = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
-    params = {"db": "pubmed", "tool": "chatgptsol", "term": query, "retmax": limit,
-              "sort": "relevance", "retmode": "json"}
-    response = json.loads(request(base + "esearch.fcgi?" + urlencode(params)))
-    result = response["esearchresult"]
-    if result.get("errorlist") or result.get("ERROR"):
-        raise ValueError("PubMed could not interpret this query.")
-    ids = result["idlist"]
-    if not ids:
-        return []
-    time.sleep(0.4)
-    params = {"db": "pubmed", "tool": "chatgptsol", "id": ",".join(ids), "retmode": "xml"}
-    root = ET.fromstring(request(base + "efetch.fcgi?" + urlencode(params)))
-    rows = []
-    for record in root.findall("PubmedArticle"):
-        citation = record.find("MedlineCitation")
-        article = citation.find("Article")
-        pmid = citation.findtext("PMID")
-        title = article.find("ArticleTitle")
-        abstract = article.findall("Abstract/AbstractText")
-        rows.append({
-            "title": "".join(title.itertext()) if title is not None else "",
-            "abstract": " ".join("".join(part.itertext()) for part in abstract),
-            "authors": [" ".join(filter(None, (a.findtext("ForeName"), a.findtext("LastName"))))
-                        for a in article.findall("AuthorList/Author")],
-            "year": article.findtext("Journal/JournalIssue/PubDate/Year") or article.findtext("ArticleDate/Year"),
-            "pmid": pmid, "doi": record.findtext("PubmedData/ArticleIdList/ArticleId[@IdType='doi']"),
-            "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
-            "fields": [d.text for d in citation.findall("MeshHeadingList/MeshHeading/DescriptorName")],
         })
     return rows
 
@@ -171,7 +278,7 @@ def openalex(query, limit, key=""):
     }
     if key:
         params["api_key"] = key
-    result = json.loads(request("https://api.openalex.org/works?" + urlencode(params)))
+    result = json.loads(paced_request("OpenAlex", "https://api.openalex.org/works?" + urlencode(params)))
     rows = []
     for work in result["results"]:
         ids = work.get("ids") or {}
@@ -182,42 +289,5 @@ def openalex(query, limit, key=""):
             "year": work.get("publication_year"), "doi": doi,
             "pmid": str(ids.get("pmid") or "").rstrip("/").split("/")[-1],
             "url": work["id"], "open_access": (work.get("open_access") or {}).get("is_oa"),
-        })
-    return rows
-
-
-def eric(query, limit):
-    params = {"search": query, "format": "json", "rows": limit,
-              "fields": "id,title,description,author,publicationdateyear,subject,url,e_fulltextactual,peerreviewed"}
-    result = json.loads(request("https://api.ies.ed.gov/eric/?" + urlencode(params)))
-    if result.get("error"):
-        raise ValueError("ERIC rejected the query.")
-    rows = []
-    for item in result["response"]["docs"]:
-        doi = re.search(r"doi\.org/(10\.\S+)", item.get("url") or "", re.I)
-        rows.append({
-            "title": unescape(item.get("title") or ""), "abstract": unescape(item.get("description") or ""),
-            "authors": item.get("author") or [], "year": item.get("publicationdateyear"),
-            "doi": doi.group(1) if doi else "", "url": "https://eric.ed.gov/?id=" + item["id"],
-            "fields": item.get("subject") or [], "open_access": str(item.get("e_fulltextactual")) == "1",
-            "peer_reviewed": item.get("peerreviewed") == "T",
-        })
-    return rows
-
-
-def europe_pmc(query, limit):
-    params = {"query": query, "format": "json", "pageSize": limit, "resultType": "core"}
-    base = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?"
-    result = json.loads(request(base + urlencode(params)))
-    rows = []
-    for record in result["resultList"]["result"]:
-        authors = (record.get("authorList") or {}).get("author") or []
-        abstract = re.sub(r"<[^>]+>", " ", record.get("abstractText") or "")
-        rows.append({
-            "title": unescape(record.get("title") or ""), "abstract": " ".join(unescape(abstract).split()),
-            "authors": [a.get("fullName") for a in authors], "year": record.get("pubYear"),
-            "doi": record.get("doi"), "pmid": record.get("pmid"),
-            "url": f'https://europepmc.org/article/{record["source"]}/{record["id"]}',
-            "open_access": record.get("isOpenAccess") == "Y",
         })
     return rows

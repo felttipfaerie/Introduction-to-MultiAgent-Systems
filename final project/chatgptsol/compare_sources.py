@@ -1,11 +1,16 @@
 """Repeatable, fixed-depth comparison of the live Retriever, without LLM calls."""
+import argparse
+import getpass
 import json
+import sys
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 from time import perf_counter
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
 import ranking
 import sources
@@ -31,21 +36,84 @@ LIMIT = 10
 CUTOFF = 0.40
 
 
-def collect():
+def prompt_keys():
+    """Only collect credentials from a console that can hide input."""
+    if not sys.stdin.isatty():
+        raise SystemExit("Open Repeat comparison.cmd in a local terminal to enter keys privately.")
+    credentials = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        for name, field in (("Semantic Scholar", "scholar_key"), ("OpenAlex", "openalex_key")):
+            try:
+                value = getpass.getpass(f"{name} API key (hidden, press Enter to use the environment or anonymous access): ").strip()
+            except (getpass.GetPassWarning, EOFError, KeyboardInterrupt):
+                raise SystemExit("Key entry cancelled. No searches were started.") from None
+            if any(c.isspace() for c in value) or not value.isascii():
+                raise SystemExit(f"Check the {name} key for spaces or non-ASCII characters. No searches were started.")
+            credentials[field] = value
+    return credentials
+
+
+def check_keys(scholar_key="", openalex_key=""):
+    """Test each supplied key once without logging URLs, response bodies or credentials."""
+    providers = Providers(False, scholar_key=scholar_key, openalex_key=openalex_key)
+    if providers.scholar_key and providers.scholar_key == providers.openalex_key:
+        print("Both fields contain the same value. Copy a separate key from each service.")
+        return False
+
+    passed = True
+    for name, key in (("Semantic Scholar", providers.scholar_key), ("OpenAlex", providers.openalex_key)):
+        if not key:
+            print(f"{name}: no key supplied. This check skipped the request.")
+            passed = False
+            continue
+        try:
+            providers.sources[name]("federated learning", 1)
+        except sources.RateLimited as error:
+            print(f"{name}: {error} This check could not verify the key.")
+            passed = False
+        except HTTPError as error:
+            messages = {
+                401: "Authentication failed. Recopy the key from this service.",
+                403: "Access denied. Check the key and account permissions.",
+                429: "Rate limited. This response does not verify the key. Wait before trying again.",
+            }
+            detail = messages.get(error.code, "The service did not accept the request.")
+            if error.code == 429:
+                wait = sources.retry_after(error.headers)
+                if wait:
+                    detail += f" The service requested a wait of {wait}s."
+                elif name == "Semantic Scholar":
+                    detail += " No retry time supplied. The app allows at least 15s for Semantic Scholar."
+            print(f"{name}: HTTP {error.code}. {detail}")
+            passed = False
+        except (OSError, ValueError, KeyError, TypeError):
+            print(f"{name}: could not verify the key. Check your connection and try again later.")
+            passed = False
+        else:
+            print(f"{name}: search succeeded with a key supplied (HTTP 200).")
+    return passed
+
+
+def collect(scholar_key="", openalex_key=""):
     """Keep the request clock separate from app pacing, parsing and recovery waits."""
-    providers = Providers(False)
+    providers = Providers(False, scholar_key=scholar_key, openalex_key=openalex_key)
     retriever = Retriever(providers)
     run = {"started": datetime.now(timezone.utc).isoformat(), "limit": LIMIT, "cutoff": CUTOFF,
            "sources": list(providers.sources), "questions": [],
            "keys_used": {"Semantic Scholar": bool(providers.scholar_key), "OpenAlex": bool(providers.openalex_key)}}
+    for name, supplied in run["keys_used"].items():
+        print(f"{name}: {'key supplied' if supplied else 'anonymous'}", flush=True)
     request = sources.request
-    calls = []
+    hosts = {"export.arxiv.org": "arXiv", "api.semanticscholar.org": "Semantic Scholar",
+             "api.openalex.org": "OpenAlex"}
+    calls = {}
 
-    def measured(*args, **kwargs):
+    def measured(url, *args, **kwargs):
         started = perf_counter()
         call = {"http": 200}
         try:
-            response = request(*args, **kwargs)
+            response = request(url, *args, **kwargs)
             call["bytes"] = len(response)
             return response
         except HTTPError as exc:
@@ -56,7 +124,7 @@ def collect():
             raise
         finally:
             call["seconds"] = round(perf_counter() - started, 4)
-            calls.append(call)
+            calls[hosts[urlsplit(url).hostname]].append(call)
 
     with patch.object(sources, "request", measured):
         for number, (wording, concepts) in enumerate(QUESTIONS, 1):
@@ -65,19 +133,17 @@ def collect():
                         "records": [], "searches": attempt["searches"]}
             run["questions"].append(question)
 
+            calls = {name: [] for name in providers.sources}
+
             def log(agent, action, message):
-                if action == "ask":
-                    calls.clear()
-                    attempt["searches"][-1]["http_calls"] = []
-                    attempt["searches"][-1]["notices"] = []
-                current = attempt["searches"][-1]
-                current["http_calls"] = calls.copy()
-                if action in ("failure", "inform"):
-                    current["notices"].append(message)
                 if action in ("tell", "failure"):
                     print(question["id"], message, flush=True)
 
+            started = perf_counter()
             retriever.search(question, attempt, LIMIT, log)
+            question["retrieval_seconds"] = round(perf_counter() - started, 3)
+            for search in attempt["searches"]:
+                search["http_calls"] = calls[search["source"]]
             records = question["records"]
             usable = [p for p in records if p.get("title") and p.get("abstract") and p.get("open_access") is not False]
             for p in usable:
@@ -146,10 +212,19 @@ def summarize(run):
 
 
 if __name__ == "__main__":
-    run = collect()
+    parser = argparse.ArgumentParser(description="Repeat five practice questions across three sources.")
+    parser.add_argument("--prompt-keys", action="store_true", help="Enter search keys privately for this run.")
+    parser.add_argument("--check-keys", action="store_true", help="Test each supplied search key once without running the comparison.")
+    args = parser.parse_args()
+    if args.check_keys:
+        sys.exit(0 if check_keys(**prompt_keys()) else 1)
+    run = collect(**prompt_keys()) if args.prompt_keys else collect()
     run["summary"] = summarize(run)
     output = Path(__file__).with_name("reports") / ("source-comparison-" + run["started"][:19].replace(":", "-"))
     output.mkdir(parents=True)
     (output / "data.json").write_text(json.dumps(run, indent=2, ensure_ascii=False), encoding="utf-8")
     print(output, flush=True)
-    print(json.dumps(run["summary"]["by_source"], indent=2))
+    print(f'{run["summary"]["total_records"]} records, {run["summary"]["unique"]} distinct papers')
+    for name, source in run["summary"]["by_source"].items():
+        print(f'{name}: {source["successes"]}/{len(QUESTIONS)} completed, {source["unique"]} distinct, '
+              f'{source["http_429"]} HTTP 429 responses, {source["total_seconds"]:.2f}s total')

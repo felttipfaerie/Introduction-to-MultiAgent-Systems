@@ -4,7 +4,7 @@ Design decisions and deviations from the original proposal
 
 Project       Introduction to MultiAgent Systems / final project / chatgptsol
 Baseline      Third_Draft_Before_Turnitin_23Nov.docx.txt, Group A, sections 1–5
-Current code  feature/source-comparison, f71e522
+Code history  feature/source-comparison. See section 09 and the latest entry.
 Log started   30 December 2026
 Scope         The original proposal, the fresh prototype and its subsequent revisions.
 
@@ -27,6 +27,11 @@ prototype. An implementation choice made by ChatGPT does not imply Rose
 approved every detail. Earlier decisions remain here when a later one replaces
 them. The final section explains how to add entries.
 
+Reasons are recorded only when the proposal, Rose or ChatGPT supplied them.
+A design's effect is not evidence of the decision-maker's intention. Where
+the discussion did not give a reason, the log leaves it unstated rather
+than attributing a motive. Section 17 records the current source selection.
+
 01  Starting point and project ownership
 -----------------------------------------
 [Proposal] The project targets postgraduate computing and engineering researchers
@@ -41,11 +46,25 @@ and Storage saves and verifies. The draft draws on 3T, planned commitment and
 selective reconsideration. It specifies Gaia role design and Agile development,
 with pytest and manual checks. It favours transparent Python over CrewAI.
 
+[Proposal] The draft explains the separation of roles. It helps identify
+whether a missing paper was lost in retrieval or processing and allows each
+role to be tested. The cost is coordination overhead. Gaia defines the roles
+and interactions before coding. Agile iterations take one approved question
+through to storage to test the handovers early.
+
+[Proposal] The draft chose computing and engineering postgraduates because
+literature reviews are central to their work. It chose free tools to fit
+limited funding, computing capacity and time. Google Scholar was rejected
+because the draft identified no official API. TF-IDF was rejected because
+keyword matching alone would not meet the semantic ranking requirement.
+
 [Rose] Rose asked for a first testable prototype, a fresh start and questions
 before uncertain choices. She chose the project location and folder names.
 ChatGPT moved the existing files, reports and environment to chatgpt-astra and
 created chatgptsol independently. The original draft remained the reference.
 No claim is made here about differences from the archived application's code.
+Rose did not give a separate reason for the folder names or for discarding
+the previous implementation.
 
 [Rose] Rose wanted future report visuals to show gaps and possible bias.
 ChatGPT offered data capture with a visual plan, immediate charts, or minimal
@@ -59,6 +78,9 @@ for a specific test report, separate from the final project's visual design.
 offline demo, a browser application with live search only, or a command-line
 version. Rose chose the browser with both modes. The draft called for a local
 prototype but left the interface and offline demonstration unspecified.
+Rose selected the two modes without stating a preference rationale. ChatGPT
+offered the demo because no Groq key or Ollama command was available in the
+initial test environment.
 
 [ChatGPT] ChatGPT implemented a Python standard-library HTTP server, plain
 HTML, CSS and JavaScript, and a Windows Start.cmd launcher. A separate virtual
@@ -72,11 +94,16 @@ editable questions, three questions with approval only, or a user-selected
 number. Rose chose three editable suggestions with add and remove controls.
 The approved plan is frozen for the run. Planning can contact a language model
 before approval. Paper retrieval begins only after explicit approval.
+The proposal explains the trade-off. Review helps catch vague or overlapping
+questions and checks scope before spending search resources. It introduces
+a waiting step. Rose did not give a separate reason for choosing three.
 
 [Proposal] The Planner can rephrase a weak question up to twice without new
 approval. After three attempts at most, fewer than three relevant papers means
 an evidence gap. Matching question identifiers and KQML-inspired messages were
-chosen to make handovers traceable.
+chosen to make handovers traceable. The two-rephrase limit balances recovery
+from weak searches against repeated requests. The draft accepts that the
+limit can leave questions unanswered.
 
 [ChatGPT] ChatGPT implemented those roles as Python classes and direct calls,
 rather than independent services. The activity log records time, question ID,
@@ -88,11 +115,13 @@ three-layer controller or supplying a separate formal Gaia specification.
 03  Models, credentials and ranking
 -----------------------------------
 [Combined] The draft specified Groq with Llama 3.3 70B and Ollama as fallback.
-ChatGPT found Groq's deprecation notice and offered Groq-hosted GPT-OSS 120B
+ChatGPT found Groq's deprecation notice and its free-plan replacement,
+then offered Groq-hosted GPT-OSS 120B
 with Ollama, retaining Llama 3.3 with Ollama, or Ollama only. Rose chose the
 Groq-hosted replacement. The current model ID is openai/gpt-oss-120b on Groq.
 This changes the model named in the draft. It does not require the paid OpenAI
-API that the draft rejected. The free quota can still restrict usage.
+API that the draft rejected. The free quota can still restrict usage. Deprecation prompted the choice.
+Rose did not give a separate reason for preferring this model to Ollama alone.
 
 [Combined] ChatGPT offered a session key or GROQ_API_KEY, environment variable
 only, or a choice of Ollama model. Rose chose the session field or environment
@@ -111,7 +140,8 @@ locally, but selected search services still receive search terms.
 [Combined] The draft specified semantic ranking using all-MiniLM-L6-v2 without
 a numerical rule for relevance. ChatGPT offered an adjustable 0.40 cosine
 cutoff, manual selection after each search, or a different cutoff. Rose chose
-0.40, adjustable, and asked to see every score. This is a screening heuristic,
+0.40, adjustable, and asked to see every score. No calibration study or
+separate reason for the precise number was given. This is a screening heuristic,
 not a probability or a measure of study quality.
 
 [ChatGPT] ChatGPT chose CPU inference and a one-time download of model files
@@ -122,7 +152,8 @@ hosted Hugging Face inference is used.
 
 [ChatGPT] The Processor embeds the approved question and each title plus
 abstract, normalises the vectors and computes cosine similarity. It keeps
-the original question as the reference across rephrases. Long text can be
+the original question as the reference across rephrases so scores remain
+comparable against the same approved scope. Long text can be
 truncated by the model. The display rounds scores to four decimals and keeps
 full precision in the normal JSON report. Unscorable records are labelled.
 Duplicates refer to the first usable matching record and inherit its score.
@@ -133,7 +164,9 @@ Duplicates refer to the first usable matching record and inherit its score.
 with local MiniLM scoring after a one-time model download. Rose chose real
 metadata and genuine scoring. ChatGPT selected transformer models for natural
 language processing and saved 12 arXiv records by ID. The default uses the
-first ten. Three prepared questions, scripted alternatives and the same sample
+first ten. ChatGPT chose a sample containing BERT and attention papers to
+exercise ranking and a question about a different area to demonstrate a gap.
+Three prepared questions, scripted alternatives and the same sample
 on every attempt allow testing without a live model or search service.
 
 [ChatGPT] The demo uses the first sentence of the abstract, clearly labelled
@@ -146,12 +179,13 @@ so the gap cannot be interpreted as a finding about the literature.
 [Combined] The draft gave arXiv the primary role and Semantic Scholar the
 backup role. ChatGPT offered a backup after errors or weak results, a backup
 after errors only, or searching both every time for comparison. Rose chose
-both on every attempt. This was an explicit change from the original design.
+both on every attempt to compare coverage. This changed the original design.
 Failures, rate-limit pauses and later source selection can limit coverage.
 
 [Combined] ChatGPT offered ten or twenty records per source, or a configurable
 limit before approval. Rose chose the configurable limit. ChatGPT set ten as
-the default and 1–100 as the allowed range. This cap applies per source per
+the default and 1–100 as the allowed range. The stated reason for ten was
+to keep the initial review manageable. This cap applies per source per
 attempt. A result list is a sample, not the database's total match count.
 
 [ChatGPT] The initial Retriever stripped common question words, kept up to ten
@@ -169,8 +203,11 @@ titles can merge different works, and renamed versions can escape detection.
 05  Storage, review and audit trail
 -----------------------------------
 [Proposal] Markdown and JSON were chosen for readable reports and structured
-data. The draft rejected CSV as the primary output. Every summary should link
-back to the source. It proposed keeping links rather than downloading papers.
+data. The draft rejected CSV as the primary output. It names no separate
+reason for rejecting CSV. Every summary should link
+back to the source. It proposed keeping links rather than downloading papers
+to avoid copyright infringement. The draft also identifies privacy as a reason
+to run locally, while recognising that external APIs receive queries.
 
 [ChatGPT] ChatGPT created one local folder per run under reports, containing
 report.md and report.json. Storage writes temporary files, reads them back,
@@ -289,7 +326,8 @@ list, not a manual override of the automated count.
 as a possible source for health research, but Rose had not explicitly approved
 it. ChatGPT incorrectly treated approval of the three relevance changes as
 approval of this separate source. Rose later questioned the addition and
-ChatGPT acknowledged the mistake. PubMed remains in the merged version.
+ChatGPT acknowledged the mistake. PubMed was included in the merged version.
+Rose later removed it from the working prototype in section 17.
 The later six-source comparison does not retroactively approve that decision.
 
 [Combined] Rose requested testing against her own screen-time search. ChatGPT
@@ -316,7 +354,7 @@ checked. Only selected sources receive search requests. The earlier instruction
 to search arXiv and Semantic Scholar every time applies when both are selected
 and available. Source restrictions, elapsed time and results are recorded.
 
-[ChatGPT] The six provider choices are as follows.
+[ChatGPT] The six providers used at that stage were as follows.
 
   arXiv            Preprint metadata. Grouped searches across indexed fields.
   Semantic Scholar Boolean bulk search with an open-access PDF filter.
@@ -480,12 +518,310 @@ selected. The latest Windows binding fix passed the regression suite. An
 already-running process retains the server code it started with. Use the
 launcher to load a later version. This checkpoint adds documentation only.
 
+12  Private key entry for repeat comparisons
+--------------------------------------------
+Date 30 December 2026
+
+[Combined] Rose confirmed that she had keys for all three services and asked
+if she could repeat the tests, entering keys on the fly if needed. ChatGPT
+checked the benchmark and chose a local launcher, Repeat comparison.cmd,
+to prompt privately for Semantic Scholar and OpenAlex at the start of each
+run. The browser's session fields are separate from the benchmark.
+
+[ChatGPT] The launcher uses compare_sources.py --prompt-keys. The Python
+console hides the pasted values and refuses to collect them if it cannot
+hide the input. A blank prompt uses the corresponding environment variable
+if set, otherwise anonymous access. The keys are not written into the
+command line, reports or logs. Only key-presence flags are recorded. The
+previous command-line workflow is still available.
+
+[ChatGPT] The original five questions, then six sources, ten-record cap and
+local MiniLM scoring are retained for comparability. Groq is used in the
+normal research workflow for planning, screening and summaries. It has no
+role in the fixed retrieval comparison. A new timestamped folder receives
+data.json, preserving the original comparison. The console shows completion
+counts, distinct papers, rate limits and total time per source.
+
+[ChatGPT] All 40 tests passed, including simulated private input, correct
+routing of each key to its own provider and checks that the results contain
+no dummy secrets. A live authenticated run is pending Rose's private input.
+The tests do not establish the validity or quota of her keys.
+
+13  Diagnosing search key errors
+--------------------------------
+Date 30 December 2026
+
+[Combined] Rose reported a Semantic Scholar error and asked whether the key
+was entered correctly. ChatGPT examined the second comparison, saved under
+reports/source-comparison-2026-12-30T14-00-55/data.json. Both key-presence
+flags were true. Semantic Scholar returned HTTP 429 twice on the first
+question and the remaining four requests were deferred. OpenAlex returned
+HTTP 401 on all five questions. The run returned 104 records representing
+99 distinct papers from the other providers. A supplied key is not proof
+that the service accepted it.
+
+[ChatGPT] ChatGPT added Check search keys.cmd and the --check-keys option to
+compare_sources.py. This uses the private console prompts and sends one small
+query per supplied key via the existing search adapters. It detects identical
+entries before making requests. It distinguishes successful access, rejected
+credentials, denied access and rate limiting without displaying the keys or
+saving a report. It does not repeat the five-question benchmark. No live key
+was available to ChatGPT. The actual values and their validity remain unknown.
+
+14  Semantic Scholar shared rate limit
+--------------------------------------
+Date 30 December 2026
+
+[Combined] Rose confirmed the key permits one request per second across all
+Semantic Scholar endpoints. ChatGPT checked the latest benchmark. The two
+429 responses were separated by a 15-second retry wait. The run did not
+itself exceed the stated limit. The record cannot show whether another app
+used the key or whether the service recognised it.
+
+[ChatGPT] The previous 3.1-second pacing operated separately inside each
+provider instance. ChatGPT added a shared lock and timestamp at the Semantic
+Scholar adapter so ordinary search, Boolean bulk search, the comparison and
+the diagnostic use the same local gate. The lock uses filelock, already
+installed and now explicit in requirements.txt. Only a monotonic timestamp
+is saved in the temporary directory. The minimum spacing is 1.1 seconds to
+allow a margin. The existing per-run pacing, retry and cooldown remain.
+This does not coordinate other devices or software outside the prototype.
+
+[ChatGPT] All 43 tests passed. A separate two-process experiment using
+simulated requests measured 1.1 seconds between starts. This verifies
+local scheduling, not acceptance by Semantic Scholar. The browser server
+needs to be restarted to load the updated adapter.
+
+15  Repeat with the corrected search keys
+------------------------------------------
+Date 30 December 2026
+
+[Combined] Rose requested a repeat with the correct keys. ChatGPT opened
+the local launcher for private entry and verified the saved results. The
+protocol was unchanged from entry 12. All 30 searches completed. The
+comparison returned 204 records and 178 distinct papers. Semantic Scholar
+and OpenAlex each returned 50 distinct papers. Semantic Scholar recovered
+from a 429 on question four after a 15-second wait. OpenAlex had no errors.
+arXiv accounted for about 108 of the 155 seconds. This is a single timed run,
+not a causal estimate of the effect of using keys.
+
+[ChatGPT] The repeat and the two earlier runs are compared in
+reports/source-comparison-2026-12-30T14-08-45/comparison.md. The accompanying
+data.json contains the recorded request timings, statuses and candidate
+metadata. Both key-presence flags were true. No key values were saved.
+
+16  Source selection report
+---------------------------
+Date 30 December 2026
+
+[Combined] Rose asked for a decision report like the first comparison,
+including relevance to computing, output quality, operating limits, speed
+and code complexity. ChatGPT used the saved repeat run from entry 15 to
+compare configurations without issuing more queries. The four-page report is
+reports/source-comparison-2026-12-30T14-08-45/source-selection-report.pdf.
+
+[ChatGPT] The report counts distinct papers, above-cutoff candidates lost
+when a provider is removed, complete abstracts and title signals for each
+question. The latter are English-language keyword pairs, not a human
+eligibility assessment. Code size counts nonblank lines in provider functions
+and their dedicated helpers. Maintenance ratings are qualitative. Subset
+times are sums of observed searches, not results from additional trials.
+
+[ChatGPT] OpenAlex and Semantic Scholar were suggested as a general starting
+pair. arXiv remains valuable for preprints, ERIC for computing education,
+and PubMed and Europe PMC for biomedical work. These are recommendations
+for Rose to consider. No source was removed and no app default changed.
+The saved candidate totals and the four rendered PDF pages were checked.
+
+17  Remove Europe PMC, ERIC and PubMed
+---------------------------------------
+Date 30 December 2026
+
+[Rose] After reviewing the source-selection report in section 16, Rose chose
+to remove Europe PMC, ERIC and PubMed. Her stated reason was a lack of enough
+unique papers relevant to the subject on the test questions. She also wanted
+to limit code complexity and reduce maintenance. This was Rose's decision.
+ChatGPT had previously suggested retaining specialist sources as options.
+
+[ChatGPT] The saved six-source experiment remains the evidence for the
+decision. The three removed sources did return some exclusive records.
+The counts measured retrieval, not confirmed subject relevance. Rose judged
+their contribution insufficient for the project. The previous report remains
+available for comparison and its historical results have not been rewritten.
+
+[ChatGPT] The active implementation now searches arXiv, Semantic Scholar and
+OpenAlex. All three are selectable and checked by default. This replaces the
+six-source configuration in section 08. It retains Rose's earlier choice to
+search the selected sources on each attempt rather than treating Semantic
+Scholar as a backup only. The offline demonstration still uses its fixed
+arXiv sample.
+
+[ChatGPT] The removed sources no longer appear in live configuration, query
+construction, API calls, accepted source URLs or the comparison launcher.
+The existing five practice questions are retained for comparison. Future
+comparisons make 15 searches before any retries, rather than 30. A PubMed
+identifier supplied by Semantic Scholar or OpenAlex is still usable to match
+duplicates. This is metadata received from a retained source, not a PubMed
+search. The three removed services are not contacted.
+
+[ChatGPT] The source-selection assessment used saved results. Restricting
+that sample to the three retained sources gives 133 distinct papers, including
+115 with a similarity score of at least 0.40. These figures are a subset of
+the earlier run, not a new live search or a count of eligible papers.
+
+[Rose] Rose asked for the log to retain reasons whenever they were given and
+to avoid inventing reasons. ChatGPT reviewed the proposal and discussion,
+added missing explanations where supported and distinguished the stated
+reason from observed results or implementation details.
+
+18  API timing, retries and agent efficiency
+--------------------------------------------
+Date 30 December 2026
+
+[Rose] Rose asked whether the arXiv manual's three-second recommendation was
+relevant. She requested research into delays for all APIs, fewer HTTP 429
+responses, minimum delay between agents and tests for call efficiency.
+
+[ChatGPT] The manual's paging section recommends a three-second delay for
+consecutive calls. The current arXiv API terms also require a single connection
+and no more than one request every three seconds. The earlier 3.1-second
+interval was tied to a single provider instance. ChatGPT moved it to a shared
+local gate so a browser search and comparison cannot overlap arXiv requests.
+The wait is measured between starts. A long response can consume the interval.
+The earlier report's 15–31 second arXiv HTTP times were response times, not
+fixed delays inserted by the app.
+
+[ChatGPT] The same per-service locking technique now covers all external APIs.
+The 3.1-second blanket interval was removed because the services have different
+limits. Semantic Scholar keeps its shared 1.1-second interval across endpoints.
+For OpenAlex, the app uses 0.04 seconds with a key and 0.11 without for ordinary
+queries. For more than five Boolean operators, the intervals are 0.55 and 1.1
+seconds respectively. The small margins reflect OpenAlex's published limits
+of 30 and ten requests per second, or two and one for broader searches.
+The lock and timing files contain no credentials.
+
+[ChatGPT] Groq's published free limits for GPT-OSS 120B include ten requests
+and 8,000 tokens per minute. A 6.2-second interval alone cannot control token
+use. The app now checks remaining request and token headers and the associated
+reset times. It estimates the next call's token requirement and waits if the
+reported allowance is insufficient. A long pause allows the local fallback.
+This is an estimate, not the model's exact token count. Ollama runs locally
+and handles queued work, so it has no fixed external API spacing requirement.
+
+[ChatGPT] The previous single-retry policy is retained. The app honours
+Retry-After and avoids retrying during a long quota pause. A repeated 429
+pauses the provider for the run's cooldown. Other sources can still respond.
+Local coordination cannot control other devices, external software, changing
+provider quotas or service congestion.
+
+[ChatGPT] Independent source calls now overlap within the Retriever so one
+slow database does not delay starting the others. Results are combined in
+selected-source order to preserve duplicate handling. The Planner still
+sequences approved questions. The Processor reuses earlier scores and
+screening decisions on rephrases because the approved question is fixed.
+The comparison records per-question wall time separately from the overlapping
+source times. No historical run was rewritten.
+
+[ChatGPT] All 49 tests passed. A simulated five-question run made 15 successful
+requests, one per source per question. Tests verified stopping once three
+papers qualify, avoiding repeated scoring, overlapping searches, quota pauses
+and recovery. Two separate test processes made simulated arXiv requests
+3.099 seconds apart. Live account quotas and any change in real 429 frequency
+remain unverified. These checks used no live API keys.
+
+References for this decision
+  https://github.com/arXiv/arxiv-docs/blob/develop/source/help/api/user-manual.md
+  https://info.arxiv.org/help/api/tou.html
+  https://webflow.semanticscholar.org/product/api
+  https://help.openalex.org/api/authentication/
+  https://console.groq.com/docs/rate-limits
+  https://docs.ollama.com/faq
+
+19  Semantic Scholar limits and repeated queries
+------------------------------------------------
+Date 30 December 2026
+
+[Rose] Rose reported repeated HTTP 429 responses during the screen-time
+search and asked for troubleshooting, optimisation and a way to check limits.
+
+[ChatGPT] The saved run 02298ed7374b had nine Semantic Scholar searches and
+three retries. Two retries succeeded. The third failed after 15 seconds.
+The quoted query was Q3 in the report. All three sources returned zero
+records throughout. Each source received the same Q3 query three times.
+The recorded warning suggested a key even when one was supplied. The
+report cannot establish the exact cause of the throttling.
+
+[ChatGPT] Reuse an identical successful live search within the same question
+to avoid duplicate requests and duplicate records. Record the original
+attempt, count and zero additional search time. Keep failed searches eligible
+for recovery. Apply a shared pause of at least 60 seconds after consecutive
+429s within a minute to prevent another local tool sending a request during
+the pause. Show the provider's Retry-After when available in the key checker
+and distinguish supplied keys from anonymous use in the app. These changes
+refine entry 18. The key checker makes one regular search per supplied key.
+
+[ChatGPT] All 51 tests passed. A local replay with successful empty responses
+and the saved queries reduced the 27 planned searches to 21 requests, from
+nine to seven per source before retries. The tests used simulated responses.
+Live account limits and future 429 frequency remain unverified.
+Reference https://webflow.semanticscholar.org/product/api
+
+20  Groq daily reset and local fallback
+---------------------------------------
+Date 30 December 2026
+
+[Rose] Rose reported a Groq pause of 85,980 seconds and a refused local
+connection during question preparation. ChatGPT offered to install Ollama
+and llama3.2. Rose chose to leave installation for later.
+
+[ChatGPT] The saved Groq clock showed a reset on 31 December at 15:53:48
+local time. The previous request succeeded and the app had saved a request
+quota pause. Groq documents the remaining request and reset headers as daily.
+The timer is shared across local sessions and cannot identify the account.
+No Ollama listener was found on port 11434. Neither the command nor the
+default Windows installation was found.
+
+[ChatGPT] Refine entry 18 by showing the local reset time for a long Groq
+pause, identifying daily limits from the request counters and retaining
+generic quota wording for other pauses. Use the shared timer for recovery.
+Stop after one refused local connection and identify the Ollama address
+and model. Remove the blanket key advice. The approved fallback remains
+llama3.2. No installation was made.
+
+[ChatGPT] All 52 tests passed. The saved timer produced the expected message
+with a simulated Ollama refusal and no live requests. Groq account usage and
+the next successful live call remain unverified.
+References https://console.groq.com/docs/rate-limits
+           https://docs.ollama.com/windows
+
+21  Source comparison branch and merge
+--------------------------------------
+Date 30 December 2026
+
+[Rose] Rose asked to commit all changes, merge the work and ensure the
+decision log was current.
+
+[ChatGPT] The documentation checkpoint in entry 11 is commit 2ececc8.
+Entries 12 to 20 cover the subsequent comparison runs, source decisions,
+private key handling, shared timing controls, repeated-query handling and
+error messages. The current comparison uses the three retained sources.
+The six-source results remain historical. The app still needs an available
+model for live question preparation. The reported Groq reset is an estimate
+from the local timer. Ollama installation was deferred at Rose's request.
+
+[ChatGPT] Verified the prototype changes against this record and ran the
+full suite before merging feature/source-comparison into main. All 52 tests
+passed. The tests use simulated service responses. Local reports and keys
+are excluded from the prototype commit. The separate parse-tree reflection
+edit belongs in its own commit on main.
+
 Next entry template
 -------------------
 Date and topic
 Owner [Rose], [ChatGPT], [Combined] or [Proposal]
 Question or trigger
 Options discussed and who proposed them
-Decision, who chose it and why
+Decision, who chose it and the reason given, if any. If no reason was supplied,
+say so or leave it unstated. Do not infer a motive.
 Effect on the original proposal or earlier decision
 Status, evidence, tests and remaining uncertainty

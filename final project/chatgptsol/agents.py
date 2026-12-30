@@ -1,4 +1,5 @@
 """Sequential agent handovers and the evidence retained for each approved question."""
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import re
@@ -28,29 +29,59 @@ class Retriever:
         self.providers = providers
 
     def search(self, question, attempt, limit, log):
+        calls = attempt["searches"]
         for name in self.providers.sources:
             query = screening.query_for(name, question.get("criteria") or (attempt["wording"],),
                                         attempt["number"], attempt["wording"])
-            call = {"source": name, "query": query, "status": "ok", "count": 0}
-            attempt["searches"].append(call)
-            log("Retriever", "ask", f"{name} · {query}")
+            calls.append({"source": name, "query": query, "status": "ok", "count": 0, "notices": []})
+
+        def fetch(call):
+            name = call["source"]
+            log("Retriever", "ask", f'{name} · {call["query"]}')
+
+            def inform(message):
+                call["notices"].append(message)
+                log("Retriever", "inform", f"{name} · {message}")
+
+            # A rephrased question can still produce the same provider query.
+            # Reuse its successful result, including an empty page, only within this question.
+            for previous in question.get("attempts", []) if name != "arXiv sample" else ():
+                if previous is attempt:
+                    break
+                for earlier in previous["searches"]:
+                    if (earlier["source"] == name and earlier["query"] == call["query"]
+                            and earlier["status"] == "ok"):
+                        number = previous["number"]
+                        call.update(status="reused", reused_from=number, count=earlier["count"],
+                                    elapsed_seconds=0)
+                        inform(f"Reused attempt {number} ({earlier['count']} records). No new request.")
+                        return []
+
             started = perf_counter()
             try:
-                rows = self.providers.search(name, query, limit,
-                                             lambda msg: log("Retriever", "inform", msg))
+                rows = self.providers.search(name, call["query"], limit, inform)
             except RuntimeError as error:
                 status = "deferred" if isinstance(error, RateLimited) else "error"
                 call.update(status=status, error=str(error))
+                call["notices"].append(str(error))
                 log("Retriever", "failure", f"{name} · {error}")
-                continue
+                return []
             finally:
                 call["elapsed_seconds"] = round(perf_counter() - started, 3)
             call["count"] = len(rows)
-            for row in rows:
-                row.update(source=name, question_id=question["id"], attempt=attempt["number"])
-                question["records"].append(row)
             log("Retriever", "tell", f"{name} returned {len(rows)} records")
+            return rows
 
+        # Only the independent requests overlap. Preserve source precedence for deduplication.
+        if len(calls) == 1:
+            batches = [fetch(calls[0])]
+        else:
+            with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+                batches = list(pool.map(fetch, calls))
+        for call, rows in zip(calls, batches, strict=True):
+            for row in rows:
+                row.update(source=call["source"], question_id=question["id"], attempt=attempt["number"])
+                question["records"].append(row)
 
 def identifiers(row):
     title = re.sub(r"\W+", "", (row.get("title") or "").casefold())
@@ -81,11 +112,11 @@ class Processor:
             row["id"] = f'{question["id"]}-P{number}'
             row["title"] = " ".join((row.get("title") or "").split())
             row["abstract"] = " ".join((row.get("abstract") or "").split())
-            row["score"] = None
+            row.setdefault("score", None)
             url = urlsplit(row.get("url") or "")
             if url.scheme != "https" or url.hostname not in (
                 "arxiv.org", "www.semanticscholar.org", "semanticscholar.org",
-                "pubmed.ncbi.nlm.nih.gov", "openalex.org", "eric.ed.gov", "europepmc.org"
+                "openalex.org"
             ):
                 row["decision"] = "Invalid source link"
             elif row.get("open_access") is False:
@@ -102,23 +133,26 @@ class Processor:
                     seen[key] = row
                 candidates.append(row)
 
-        if candidates:
-            scores = ranking.rank(question["approved"], candidates)
-            for row, score in zip(candidates, scores, strict=True):
+        # The approved question and earlier records are unchanged on a rephrase.
+        fresh = [row for row in candidates if row["score"] is None]
+        if fresh:
+            scores = ranking.rank(question["approved"], fresh)
+            for row, score in zip(fresh, scores, strict=True):
                 row["score"] = score
-                criteria = question["criteria"]
-                if criteria and "checks" not in row:
-                    log("Processor", "request", "Checking eligibility · " + row["title"])
-                    row["checks"], row["screening_method"] = self.providers.screen(
-                        row, criteria, lambda msg: log("Processor", "inform", msg), question["approved"])
-                statuses = {c["status"] for c in row.get("checks", [])}
-                if screening.EXCLUDED in statuses:
-                    row["decision"] = "Excluded by criteria"
-                elif screening.UNCLEAR in statuses:
-                    row["decision"] = "Needs review"
-                else:
-                    row["decision"] = "Included" if score >= cutoff else "Below cutoff"
-                log("Processor", "tell", f'{row["id"]} · {row["decision"]} · {score:.3f}')
+        for row in fresh:
+            criteria = question["criteria"]
+            if criteria:
+                log("Processor", "request", "Checking eligibility · " + row["title"])
+                row["checks"], row["screening_method"] = self.providers.screen(
+                    row, criteria, lambda msg: log("Processor", "inform", msg), question["approved"])
+            statuses = {c["status"] for c in row.get("checks", [])}
+            if screening.EXCLUDED in statuses:
+                row["decision"] = "Excluded by criteria"
+            elif screening.UNCLEAR in statuses:
+                row["decision"] = "Needs review"
+            else:
+                row["decision"] = "Included" if row["score"] >= cutoff else "Below cutoff"
+            log("Processor", "tell", f'{row["id"]} · {row["decision"]} · {row["score"]:.3f}')
         originals = {row["id"]: row for row in candidates}
         for row in question["records"]:
             if row.get("duplicate_of"):

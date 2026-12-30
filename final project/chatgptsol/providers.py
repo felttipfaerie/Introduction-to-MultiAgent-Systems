@@ -35,24 +35,16 @@ class Providers:
         self.retry_at = {}
         self.local_available = True
         self.sources = {"arXiv": sources.arxiv, "Semantic Scholar": partial(sources.scholar, key=self.scholar_key),
-                        "PubMed": sources.pubmed, "OpenAlex": partial(sources.openalex, key=self.openalex_key),
-                        "ERIC": sources.eric, "Europe PMC": sources.europe_pmc}
+                        "OpenAlex": partial(sources.openalex, key=self.openalex_key)}
         if demo:
             self.sources = {"arXiv sample": self.sample}
-        self.last_call = {}
 
     def sample(self, query, limit):
         rows = json.loads((ROOT / "demo.json").read_text(encoding="utf-8"))
         return rows[:limit]
 
-    def throttle(self, service, seconds):
-        time.sleep(max(0, self.last_call.get(service, 0) + seconds - time.monotonic()))
-        self.last_call[service] = time.monotonic()
-
     def search(self, name, query, limit, log):
         def fetch():
-            if not self.demo:
-                self.throttle(name, 3.1)
             return self.sources[name](query, limit)
 
         remaining = math.ceil(self.retry_at.get(name, 0) - time.monotonic())
@@ -63,8 +55,9 @@ class Providers:
         except sources.RateLimited as error:
             self.retry_at[name] = time.monotonic() + error.seconds
             guidance = ""
-            if name == "Semantic Scholar" and not self.scholar_key:
-                guidance = " Use a Semantic Scholar API key for a separate limit."
+            if name == "Semantic Scholar":
+                guidance = (" A key was supplied." if self.scholar_key
+                            else " No key supplied. Anonymous requests share a limit.")
             elif name == "OpenAlex":
                 guidance = " Check your daily OpenAlex budget."
             raise RuntimeError(f"{error}. Pausing this source for {error.seconds}s.{guidance}") from error
@@ -87,10 +80,9 @@ class Providers:
             def call():
                 body = {"model": model, "messages": messages, "stream": False}
                 if remote:
-                    self.throttle("Groq", 6.2)
                     body.update(response_format={"type": "json_object"}, max_completion_tokens=1200)
                     headers = {"Authorization": "Bearer " + self.key}
-                    reply = sources.request("https://api.groq.com/openai/v1/chat/completions", body, headers)
+                    reply = sources.paced_request("Groq", "https://api.groq.com/openai/v1/chat/completions", body, headers)
                     content = json.loads(reply)["choices"][0]["message"]["content"]
                 else:
                     body["format"] = "json"
@@ -106,12 +98,12 @@ class Providers:
                 return [v.strip() for v in values]
 
             try:
-                return sources.retry(call, log), model
+                return sources.retry(call, log, local=not remote), model
             except RuntimeError as error:
                 service = "Groq" if remote else "Ollama"
                 failures.append(f"{service} · {error}")
                 log(f"{service} ({model}) · {error}")
-        raise RuntimeError(". ".join(failures) + ". Check your Groq key or start Ollama with llama3.2.")
+        raise RuntimeError(". ".join(failures) + ".")
 
     def plan(self, topic, log):
         if self.demo:

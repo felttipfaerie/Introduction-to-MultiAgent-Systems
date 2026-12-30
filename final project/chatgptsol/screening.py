@@ -62,16 +62,8 @@ def query_for(source, criteria, attempt, wording=""):
         return " + ".join("(" + " | ".join(f'"{term}"' for term in group) + ")" for group in groups)
     if source == "arXiv":
         return " AND ".join("(" + " OR ".join(f'all:"{term}"' for term in group) + ")" for group in groups)
-    if source == "PubMed":
-        query = " AND ".join("(" + " OR ".join(f'"{term}"[Title/Abstract]' for term in group) + ")" for group in groups)
-        return query + " AND hasabstract AND free full text[sb]"
-    query = " AND ".join("(" + " OR ".join(f'"{term}"' for term in group) + ")" for group in groups)
-    if source == "Europe PMC":
-        return f"TITLE_ABS:({query}) AND OPEN_ACCESS:Y AND HAS_ABSTRACT:Y"
-    if source == "ERIC":
-        return query + " AND e_fulltextactual:1"
     if source == "OpenAlex":
-        return query
+        return " AND ".join("(" + " OR ".join(f'"{term}"' for term in group) + ")" for group in groups)
     raise ValueError(f"Unknown search source: {source}")
 
 
