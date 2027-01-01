@@ -23,22 +23,22 @@
       <label for="topic">Research topic</label>
       <textarea id="topic" rows="2" required maxlength="500"></textarea>
       <div id="credential" hidden>
-        <label for="key">Groq API key <small>Optional with GROQ_API_KEY or local Ollama</small></label>
-        <input id="key" type="password" autocomplete="off" placeholder="Session only">
         <label for="scholar-key">Semantic Scholar API key <small>Optional. Anonymous requests share a rate limit.</small></label>
         <input id="scholar-key" type="password" autocomplete="off" placeholder="Session only">
         <small id="scholar-note" hidden>Restart Start.cmd to enable the Semantic Scholar key.</small>
         <label for="openalex-key">OpenAlex API key <small>Optional. Free keys increase your daily allowance.</small></label>
         <input id="openalex-key" type="password" autocomplete="off" placeholder="Session only">
       </div>
-      <button id="propose">Suggest questions</button>
+      <div class="actions">
+        <button id="propose">Suggest questions</button>
+        <button id="manual" type="button" class="secondary" hidden>Enter three questions</button>
+      </div>
     </fieldset>
   </form>
   <form id="plan" hidden>
     <h2 tabindex="-1">Review the plan</h2>
-    <p>Edit the questions to match your scope. The Planner can rephrase a question twice if fewer than three distinct papers qualify.</p>
+    <p>Edit the questions to match your scope. The Planner can rephrase a question twice if it finds fewer than three distinct papers.</p>
     <fieldset id="review">
-      <p id="criteria-help" hidden>Check all three requirements for each question. Separate alternative search terms with |. Only papers that meet every requirement and the cutoff count toward three. Unclear cases appear under Needs review.</p>
       <fieldset id="sources" hidden>
         <legend>Search sources</legend>
         <div id="source-options"></div>
@@ -46,10 +46,10 @@
       <div id="questions"></div>
       <button type="button" class="secondary" id="add">Add question</button>
       <div class="settings">
-        <label>Cosine similarity cutoff<input id="cutoff" type="number" step="0.01" value="0.40" min="-1" max="1" required></label>
+        <label id="demo-cutoff">Cosine similarity cutoff<input id="cutoff" type="number" step="0.01" value="0.40" min="-1" max="1" required></label>
         <label>Records per source per attempt<input id="limit" type="number" value="10" min="1" max="100" required></label>
       </div>
-      <p>Each title and abstract is scored against the approved question. Papers must reach the cutoff.</p>
+      <p id="ranking-note"></p>
       <button id="approve">Approve plan and search</button>
     </fieldset>
   </form>
@@ -65,7 +65,7 @@
     <p id="saved"></p>
     <div class="actions"><a id="md">Download Markdown</a><a id="json">Download JSON</a>
       <button class="secondary" id="restart">New search</button></div>
-    <p>Check each summary against its source. A gap means this search found fewer than three qualifying papers. Other literature may exist.</p>
+    <p>Check each summary against its source. A gap means this search found fewer than three distinct papers. Other literature may exist.</p>
     <div id="report"></div>
   </section>
 </main>

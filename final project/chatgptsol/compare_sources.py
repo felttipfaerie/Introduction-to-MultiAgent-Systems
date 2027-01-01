@@ -16,6 +16,7 @@ import ranking
 import sources
 from agents import Retriever, identifiers
 from providers import Providers
+from queries import comparison_query
 
 QUESTIONS = (
     ("How does retrieval-augmented generation affect factual accuracy in large language models?",
@@ -140,7 +141,8 @@ def collect(scholar_key="", openalex_key=""):
                     print(question["id"], message, flush=True)
 
             started = perf_counter()
-            retriever.search(question, attempt, LIMIT, log)
+            queries = {name: comparison_query(name, concepts) for name in providers.sources}
+            retriever.search(question, attempt, LIMIT, log, queries=queries)
             question["retrieval_seconds"] = round(perf_counter() - started, 3)
             for search in attempt["searches"]:
                 search["http_calls"] = calls[search["source"]]

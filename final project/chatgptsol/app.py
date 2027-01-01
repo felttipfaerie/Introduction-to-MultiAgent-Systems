@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from agents import Plan, Planner
-from providers import Providers, ROOT, TOPIC
+from providers import LOCAL_MODEL, Providers, ROOT, TOPIC
 
 OUTPUT = ROOT / "reports"
 TOKEN = secrets.token_urlsafe(24)
@@ -22,32 +22,30 @@ lock = threading.Lock()
 def approved(data):
     topic = data["topic"].strip()
     questions = tuple(q.strip() for q in data["questions"])
-    cutoff = float(data["cutoff"])
+    cutoff = float(data["cutoff"]) if data["demo"] else None
     limit = int(data["limit"])
     if not topic or len(topic) > 500 or not questions or any(not q or len(q) > 600 for q in questions):
         raise ValueError("Provide a topic and at least one complete question.")
-    if not math.isfinite(cutoff) or not -1 <= cutoff <= 1 or limit != data["limit"] or not 1 <= limit <= 100:
-        raise ValueError("Check the cutoff and per-source limit.")
+    if not data["demo"] and len(questions) != 3:
+        raise ValueError("Approve three research questions.")
+    if cutoff is not None and (not math.isfinite(cutoff) or not -1 <= cutoff <= 1):
+        raise ValueError("Check the demo cutoff.")
+    if limit != data["limit"] or not 1 <= limit <= 100:
+        raise ValueError("Check the per-source limit.")
     if data["demo"] and topic != TOPIC:
         raise ValueError("Use the fixed demo topic.")
-    criteria = tuple(tuple(c.strip() for c in group) for group in data.get("criteria", []))
-    if not data["demo"] and (len(criteria) != len(questions) or any(
-        len(group) != 3 or any(not c or len(c) > 250 or '"' in c or not c.strip("| ") for c in group)
-        for group in criteria
-    )):
-        raise ValueError("Check all three criteria for each question. Use | between alternatives and omit quotation marks.")
     selected = tuple(data.get("sources", []))
     if not data["demo"] and "sources" in data and (
         not selected or len(selected) != len(set(selected)) or not set(selected) <= set(Providers(False).sources)
     ):
         raise ValueError("Choose at least one available search source.")
-    return Plan(topic, questions, cutoff, limit, data["demo"], criteria, selected)
+    return Plan(topic, questions, cutoff, limit, data["demo"], selected)
 
 
 def worker(job, data):
     try:
-        providers = Providers(data["demo"], data.get("key", ""), data.get("scholar_key", ""),
-                              data.get("openalex_key", ""))
+        providers = Providers(data["demo"], scholar_key=data.get("scholar_key", ""),
+                              openalex_key=data.get("openalex_key", ""))
         if data["action"] == "plan":
             result = providers.plan(data["topic"], job["events"].append)
         else:
@@ -91,14 +89,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send((ROOT / self.path[1:]).read_bytes(), mime)
         if self.path == "/config":
             return self.send({"topic": TOPIC, "app": "chatgptsol", "scholar_key_supported": True,
-                              "screening_supported": True, "sources": list(Providers(False).sources)})
+                              "questions_only": True, "local_model": LOCAL_MODEL,
+                              "sources": list(Providers(False).sources)})
         parts = self.path.split("/")
-        if len(parts) == 4 and parts[1] == "reports" and parts[3] in ("report.md", "report.json"):
+        allowed = {"report.md": "text/plain", "report.json": "application/json"}
+        if len(parts) == 4 and parts[1] == "reports" and parts[3] in allowed:
             run_id, filename = parts[2:]
             if len(run_id) == 12 and all(c in "0123456789abcdef" for c in run_id):
                 file = OUTPUT / run_id / filename
                 if file.is_file():
-                    return self.send(file.read_bytes(), "text/plain", filename=filename)
+                    return self.send(file.read_bytes(), allowed[filename], filename=filename)
         self.send_error(404)
 
     def do_POST(self):
@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=worker, args=(job, data), daemon=True).start()
             self.send({"id": job_id})
         except ValueError as exc:
-            self.send({"error": str(exc) or "Check the topic, questions, cutoff and limit."}, status=400)
+            self.send({"error": str(exc) or "Check the topic, questions and limit."}, status=400)
         except (KeyError, TypeError, AttributeError):
             self.send({"error": "The request was incomplete. Reload the page and try again."}, status=400)
 
@@ -172,7 +172,8 @@ def main():
         except (OSError, ValueError):
             config = {}
         if isinstance(config, dict) and config.get("app") == "chatgptsol":
-            if config.get("screening_supported") is True and config.get("sources") == list(Providers(False).sources):
+            if (config.get("questions_only") is True and config.get("local_model") == LOCAL_MODEL
+                    and config.get("sources") == list(Providers(False).sources)):
                 open_window(url)
                 return
             print("An older server is still running. Opening the updated app at a new address.", flush=True)

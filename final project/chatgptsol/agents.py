@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import ranking
-import screening
+from queries import question_query
 from sources import RateLimited
 from storage import Storage
 
@@ -17,10 +17,9 @@ from storage import Storage
 class Plan:
     topic: str
     questions: tuple
-    cutoff: float
+    cutoff: float | None
     limit: int
     demo: bool
-    criteria: tuple = ()
     sources: tuple = ()
 
 
@@ -28,11 +27,10 @@ class Retriever:
     def __init__(self, providers):
         self.providers = providers
 
-    def search(self, question, attempt, limit, log):
+    def search(self, question, attempt, limit, log, *, queries=None):
         calls = attempt["searches"]
         for name in self.providers.sources:
-            query = screening.query_for(name, question.get("criteria") or (attempt["wording"],),
-                                        attempt["number"], attempt["wording"])
+            query = queries[name] if queries is not None else question_query(name, attempt["wording"])
             calls.append({"source": name, "query": query, "status": "ok", "count": 0, "notices": []})
 
         def fetch(call):
@@ -105,7 +103,7 @@ class Processor:
     def __init__(self, providers):
         self.providers = providers
 
-    def filter(self, question, cutoff, log):
+    def rank(self, question, cutoff, log):
         seen = {}
         candidates = []
         for number, row in enumerate(question["records"], 1):
@@ -140,18 +138,7 @@ class Processor:
             for row, score in zip(fresh, scores, strict=True):
                 row["score"] = score
         for row in fresh:
-            criteria = question["criteria"]
-            if criteria:
-                log("Processor", "request", "Checking eligibility · " + row["title"])
-                row["checks"], row["screening_method"] = self.providers.screen(
-                    row, criteria, lambda msg: log("Processor", "inform", msg), question["approved"])
-            statuses = {c["status"] for c in row.get("checks", [])}
-            if screening.EXCLUDED in statuses:
-                row["decision"] = "Excluded by criteria"
-            elif screening.UNCLEAR in statuses:
-                row["decision"] = "Needs review"
-            else:
-                row["decision"] = "Included" if row["score"] >= cutoff else "Below cutoff"
+            row["decision"] = "Included" if cutoff is None or row["score"] >= cutoff else "Below cutoff"
             log("Processor", "tell", f'{row["id"]} · {row["decision"]} · {row["score"]:.3f}')
         originals = {row["id"]: row for row in candidates}
         for row in question["records"]:
@@ -159,14 +146,14 @@ class Processor:
                 row["score"] = originals[row["duplicate_of"]]["score"]
         papers = sorted((r for r in candidates if r["decision"] == "Included"),
                         key=lambda r: r["score"], reverse=True)
-        log("Processor", "tell", f"{len(papers)} distinct papers meet the search requirements")
+        log("Processor", "tell", f"{len(papers)} distinct papers ranked")
         return papers
 
-    def summarize(self, papers, log):
+    def summarize(self, papers, question, log):
         for paper in papers:
             log("Processor", "request", "Summarising " + paper["title"])
             paper["summary"], paper["method"] = self.providers.summarize(
-                paper, lambda msg: log("Processor", "inform", msg))
+                paper, lambda msg: log("Processor", "inform", msg), question=question)
 
 
 class Planner:
@@ -181,8 +168,9 @@ class Planner:
             raise ValueError("Approve a plan first.")
         if plan.sources:
             self.providers.sources = {name: self.providers.sources[name] for name in plan.sources}
+        cutoff = plan.cutoff if plan.demo else None
         report = {"sources": list(self.providers.sources), "run_id": uuid4().hex[:12], "approved_at": datetime.now(timezone.utc).isoformat(),
-                  "topic": plan.topic, "demo": plan.demo, "cutoff": plan.cutoff, "limit": plan.limit,
+                  "topic": plan.topic, "demo": plan.demo, "cutoff": cutoff, "limit": plan.limit,
                   "ranking": "all-MiniLM-L6-v2 · cosine similarity · approved question vs title and abstract",
                   "questions": [], "messages": []}
         for index, wording in enumerate(plan.questions, 1):
@@ -194,8 +182,7 @@ class Planner:
                 report["messages"].append(event)
                 progress(event)
 
-            criteria = plan.criteria[index - 1] if plan.criteria else (() if plan.demo else screening.suggestions(wording))
-            question = {"id": qid, "approved": wording, "criteria": list(criteria), "attempts": [], "records": []}
+            question = {"id": qid, "approved": wording, "attempts": [], "records": []}
             report["questions"].append(question)
             log("Planner", "request", "Approved · " + wording, "Retriever")
             for number in range(1, 4):
@@ -206,24 +193,21 @@ class Planner:
                             lambda msg: log("Planner", "inform", msg))
                     except RuntimeError as error:
                         log("Planner", "failure", str(error))
-                        if not criteria:
-                            break
-                        wording = " AND ".join(" OR ".join(screening.terms(c)[:number * 2]) for c in criteria)
-                        log("Planner", "inform", "Using approved search alternatives without the LLM.")
+                        break
                     log("Planner", "request", "Rephrased · " + wording, "Retriever")
                 attempt = {"number": number, "wording": wording, "searches": []}
                 question["attempts"].append(attempt)
                 self.retriever.search(question, attempt, plan.limit, log)
-                log("Retriever", "tell", "Records ready for screening", "Processor")
-                papers = self.processor.filter(question, plan.cutoff, log)
+                log("Retriever", "tell", "Records ready for ranking", "Processor")
+                papers = self.processor.rank(question, cutoff, log)
                 attempt["included_total"] = len(papers)
                 if len(papers) >= 3:
                     break
             question["gap"] = len(papers) < 3
             if question["gap"]:
                 log("Planner", "inform", "Evidence gap in this search")
-            self.processor.summarize(papers, log)
             question["ranked_ids"] = [p["id"] for p in papers]
+            self.processor.summarize(papers, question["approved"], log)
             log("Planner", "request", "Prepare verified report", "Storage")
         self.storage.save(report)
         return report

@@ -11,7 +11,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 echo Repeating five practice questions with up to 10 papers per source.
 echo Paste each search key when prompted. The characters will stay hidden.
-echo The comparison uses local MiniLM scoring and does not require Groq.
+echo The comparison uses local MiniLM scoring.
 ".venv\Scripts\python.exe" -X utf8 -u "%~dp0compare_sources.py" --prompt-keys
 set "comparison_status=%errorlevel%"
 if not "%comparison_status%"=="0" echo The comparison did not finish. Check the message above.

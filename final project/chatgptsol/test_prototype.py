@@ -5,9 +5,10 @@ import pytest
 
 import app
 import ranking
-import screening
+from queries import question_query
 from agents import Plan, Planner
-from providers import Providers, TOPIC, QUESTIONS
+from providers import LOCAL_MODEL, Providers, TOPIC, QUESTIONS, read_answer
+import sources
 from sources import scholar
 
 
@@ -57,8 +58,7 @@ def test_two_sources_and_duplicates(monkeypatch, tmp_path):
 
     monkeypatch.setattr(p, "search", search)
     monkeypatch.setattr(p, "rephrase", lambda q, prev, log: "New query " + str(len(prev)))
-    monkeypatch.setattr(p, "summarize", lambda paper, log: ("Excerpt", "Test"))
-    monkeypatch.setattr(p, "screen", lambda *args: ([], "Test"))
+    monkeypatch.setattr(p, "summarize", lambda paper, log, *, question: ("Excerpt", "Test"))
     ranked = []
 
     def rank(q, rows):
@@ -66,8 +66,7 @@ def test_two_sources_and_duplicates(monkeypatch, tmp_path):
         return [.8] * len(rows)
 
     monkeypatch.setattr(ranking, "rank", rank)
-    criteria = (("attention | self attention | sparse attention | local attention | global attention",),)
-    report = Planner(p, tmp_path).run(Plan(TOPIC, ("Attention?",), .4, 5, False, criteria))
+    report = Planner(p, tmp_path).run(Plan(TOPIC, ("Attention?",), None, 5, False))
     assert len(ranked) == 1
     q = report["questions"][0]
     assert sorted(calls) == ["Semantic Scholar"] * 3 + ["arXiv"] * 3
@@ -91,16 +90,16 @@ def test_stop_after_three_eligible_papers(tmp_path, monkeypatch):
         return [{"title": name, "url": f"https://arxiv.org/abs/{len(name)}", "year": 2024,
                  "abstract": "We examined the effect of screen time on sleep quality in children aged 3–4 years."}]
 
-    def summarize(paper, log):
+    def summarize(paper, log, *, question):
+        assert question == SLEEP
         summaries.append(paper["id"])
         return "Summary", "Test"
 
     provider.search = search
     provider.summarize = summarize
-    provider.local_available = False
     provider.rephrase = lambda *args: pytest.fail("A qualifying result should not trigger another search.")
     monkeypatch.setattr(ranking, "rank", lambda question, rows: [.8] * len(rows))
-    report = Planner(provider, tmp_path).run(Plan(SLEEP, (SLEEP,), .4, 10, False, (CRITERIA,)))
+    report = Planner(provider, tmp_path).run(Plan(SLEEP, (SLEEP,), None, 10, False))
     assert sorted(calls) == sorted(provider.sources)
     assert len(report["questions"][0]["attempts"]) == 1
     assert len(summaries) == 3
@@ -108,8 +107,11 @@ def test_stop_after_three_eligible_papers(tmp_path, monkeypatch):
 
 def test_source_selection_and_duration(tmp_path, monkeypatch):
     from agents import Retriever
-    data = {"topic": "Learning", "questions": ["Learning?"], "criteria": [["students", "coding", "feedback"]],
-            "demo": False, "cutoff": 0.4, "limit": 10, "sources": ["arXiv", "OpenAlex"]}
+    data = {"topic": "Learning", "questions": QUESTIONS, "demo": False, "limit": 10,
+            "sources": ["arXiv", "OpenAlex"]}
+    assert app.approved(data).cutoff is None
+    with pytest.raises(ValueError, match="three research questions"):
+        app.approved({**data, "questions": ["Learning?"]})
     assert app.approved(data).sources == ("arXiv", "OpenAlex")
     with pytest.raises(ValueError, match="source"):
         app.approved({**data, "sources": []})
@@ -313,42 +315,6 @@ def test_openalex_daily_limit_defers_future_calls(monkeypatch):
     assert len(calls) == 1
 
 
-def test_groq_waits_for_token_reset(monkeypatch):
-    clock = [1000.0]
-    calls = []
-    monkeypatch.setattr("sources.time.monotonic", lambda: clock[0])
-    monkeypatch.setattr("sources.time.sleep", lambda duration: clock.__setitem__(0, clock[0] + duration))
-
-    def fetch(url, payload, headers=None, response_headers=None):
-        calls.append(clock[0])
-        response_headers.update({"x-ratelimit-remaining-tokens": "500", "x-ratelimit-reset-tokens": "12.5s"})
-        return json.dumps({"choices": [{"message": {"content": '{"summary":["A result."]}'}}]}).encode()
-
-    monkeypatch.setattr("sources.request", fetch)
-    provider = Providers(False, "test-key")
-    for _ in range(2):
-        provider.summarize({"title": "Learning", "abstract": "A result."}, print)
-    assert calls == pytest.approx([1000, 1012.5])
-
-
-def test_groq_daily_quota_uses_fallback_without_repeated_calls(monkeypatch):
-    from urllib.error import HTTPError
-    calls = []
-
-    def fetch(url, payload, headers=None, **kwargs):
-        if headers:
-            calls.append(url)
-            raise HTTPError(url, 429, "Rate limited",
-                            {"x-ratelimit-remaining-requests": "0", "x-ratelimit-reset-requests": "2m59.56s"}, None)
-        return json.dumps({"message": {"content": '{"summary":["Local summary."]}'}}).encode()
-
-    monkeypatch.setattr("sources.request", fetch)
-    provider = Providers(False, "test-key")
-    for _ in range(2):
-        assert provider.summarize({"title": "Learning", "abstract": "A result."}, print)[1] == "llama3.2"
-    assert len(calls) == 1
-
-
 def test_retriever_overlaps_sources_but_preserves_record_order(monkeypatch):
     from threading import Barrier
     from agents import Retriever
@@ -418,10 +384,8 @@ def test_scholar_rate_limit(monkeypatch, header, delays):
 
 
 def test_identical_screen_time_queries_reuse_success(monkeypatch, tmp_path):
-    criteria = ("preschoolers under 5 | children under 5", "screen time use | digital media exposure",
-                "early academic readiness | preschool readiness")
     provider = Providers(False, scholar_key="dummy-key")
-    monkeypatch.setattr(provider, "rephrase", lambda *args: "Screen time and school readiness")
+    monkeypatch.setattr(provider, "rephrase", lambda *args: "School readiness?")
     requests = []
 
     def fetch(url, headers):
@@ -429,7 +393,7 @@ def test_identical_screen_time_queries_reuse_success(monkeypatch, tmp_path):
         return b'{"data":[]}'
 
     monkeypatch.setattr("sources.request", fetch)
-    plan = Plan("Screen time", ("School readiness?",), .4, 10, False, (criteria,), ("Semantic Scholar",))
+    plan = Plan("Screen time", ("School readiness?",), None, 10, False, ("Semantic Scholar",))
     report = Planner(provider, tmp_path).run(plan)
     searches = [a["searches"][0] for a in report["questions"][0]["attempts"]]
     assert len(requests) == 1
@@ -472,176 +436,169 @@ def test_repeated_limit_pauses_checker_and_new_runs(monkeypatch, capsys):
     assert calls == [1000, 1018, 1078]
 
 
-def test_llm_fallback(monkeypatch):
-    from urllib.error import HTTPError
-    requests = []
-    planned = [{"question": q, "criteria": ["transformers", "language models", "efficiency"]} for q in QUESTIONS]
+def test_local_planning_rephrasing_and_summary(monkeypatch):
+    calls = []
+    replies = iter([{"questions": QUESTIONS}, {"questions": ["New wording?"]}, {"summary": "A concise summary."}])
 
-    def request(url, payload, headers=None, **kwargs):
-        requests.append((url, payload["model"]))
-        if headers:
-            raise HTTPError(url, 401, "Invalid key", {}, None)
-        return json.dumps({"message": {"content": json.dumps({"questions": planned})}}).encode()
+    def request(url, payload, **kwargs):
+        assert url == "http://127.0.0.1:11434/api/chat"
+        assert payload["model"] == LOCAL_MODEL and "headers" not in kwargs
+        calls.append(json.loads(payload["messages"][1]["content"]))
+        return json.dumps({"model": "llama3.2:latest", "message": {"content": json.dumps(next(replies))}}).encode()
 
-    monkeypatch.setattr("sources.request", request)
-    log = []
-    assert Providers(False, "test-key").plan(TOPIC, log.append) == planned
-    assert [model for _, model in requests] == ["openai/gpt-oss-120b", "llama3.2"]
-    assert "test-key" not in str(log)
+    monkeypatch.setattr(sources, "request", request)
+    provider = Providers(False, scholar_key="scholar-secret", openalex_key="openalex-secret")
+    assert provider.plan(TOPIC, print) == QUESTIONS
+    assert provider.rephrase(QUESTIONS[0], [QUESTIONS[0]], print) == "New wording?"
+    result = provider.summarize({"title": "Sample", "abstract": "Abstract."}, print, question=QUESTIONS[0])
+    assert result == ("A concise summary.", LOCAL_MODEL)
+    assert calls[-1]["question"] == QUESTIONS[0]
+    assert len(calls) == 3 and "secret" not in json.dumps(calls)
 
 
-def test_groq_daily_reset_and_unavailable_ollama(monkeypatch):
+def test_unavailable_ollama(monkeypatch):
     from urllib.error import URLError
 
+    def request(*args, **kwargs):
+        raise URLError(ConnectionRefusedError())
+
+    monkeypatch.setattr(sources, "request", request)
+    provider = Providers(False)
+    with pytest.raises(RuntimeError, match="Start Ollama"):
+        provider.plan(TOPIC, print)
+    summary, method = provider.summarize({"title": "Test", "abstract": "First sentence. Second."}, print)
+    assert summary == "First sentence." and "LLM unavailable" in method
+
+
+@pytest.mark.parametrize("content,reason", [
+    ("private content", "Invalid JSON"), ("{}", "Missing summary"),
+    ('{"summary":{}}', "Expected a list"), ('{"summary":[]}', "received 0"),
+    ('{"summary":["one","two","three"]}', "received 3"),
+    ('{"summary":["one",null]}', "Expected text"), ('{"summary":["one"," "]}', "Empty text"),
+    (json.dumps({"summary": ["a" * 300, "b" * 300]}), "Combined summary exceeds 600"),
+    ('{"summary":[null]}', "Expected text"), ('{"summary":[" "]}', "Empty text"),
+    (json.dumps({"summary": ["a" * 601]}), "exceeds 600 characters")
+])
+def test_rejected_content_is_not_logged(content, reason):
+    reply = json.dumps({"message": {"content": content}})
+    with pytest.raises(sources.InvalidReply, match=reason) as failure:
+        read_answer(reply, "summary", 1)
+    assert "private content" not in str(failure.value)
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("  One sentence.  ", "One sentence."),
+    (["One sentence."], "One sentence."),
+    (["  First sentence. ", " Second sentence.  "], "First sentence. Second sentence."),
+    (["a" * 299, "b" * 300], "a" * 299 + " " + "b" * 300),
+])
+def test_summary_formats_need_one_request(monkeypatch, value, expected):
     calls = []
 
-    def request(url, payload, headers=None, response_headers=None):
-        calls.append(url)
-        if headers:
-            response_headers.update({"x-ratelimit-remaining-requests": "0",
-                                     "x-ratelimit-reset-requests": "23h53m"})
-            content = json.dumps({"summary": ["Last available request."]})
-            return json.dumps({"choices": [{"message": {"content": content}}]}).encode()
-        raise URLError(ConnectionRefusedError())
+    def reply(url, payload, **kwargs):
+        calls.append(payload["model"])
+        return json.dumps({"message": {"content": json.dumps({"summary": value})}}).encode()
 
-    monkeypatch.setattr("sources.request", request)
-    monkeypatch.setattr("sources.time.monotonic", lambda: 1000)
-    provider = Providers(False, "private-key")
-    provider.summarize({"title": "Learning", "abstract": "A result."}, print)
+    monkeypatch.setattr(sources, "request", reply)
     log = []
-    with pytest.raises(RuntimeError) as error:
-        Providers(False, "private-key").plan(TOPIC, log.append)
-    message = str(error.value)
-    assert "Daily request limit reached" in message and "local time" in message
-    assert "Ollama" in message and "127.0.0.1:11434" in message
-    assert "private-key" not in message and "Check your Groq key" not in message
-    assert len(calls) == 2 and not any("retry in 4s" in entry for entry in log)
+    result = Providers(False).summarize({"title": "Test", "abstract": "Sample."}, log.append)
+    assert result == (expected, LOCAL_MODEL)
+    assert calls == [LOCAL_MODEL]
+    assert not any("Retrying" in message for message in log)
 
 
-def test_provider_errors(monkeypatch):
-    from urllib.error import HTTPError, URLError
-
-    def request(url, payload, headers=None, **kwargs):
-        if headers:
-            raise HTTPError(url, 401, "Invalid key", {}, None)
-        raise URLError(ConnectionRefusedError())
-
-    monkeypatch.setattr("sources.request", request)
-    monkeypatch.setattr("sources.time.sleep", lambda seconds: None)
-    with pytest.raises(RuntimeError) as error:
-        Providers(False, "private-key").plan(TOPIC, print)
-    message = str(error.value)
-    assert "Groq" in message and "HTTP 401" in message
-    assert "Ollama" in message and "Connection refused" in message
-    assert "private-key" not in message
+@pytest.mark.parametrize("questions", ["One question?", ["First?", "Second?"]])
+def test_question_count_stays_strict(questions):
+    raw = json.dumps({"message": {"content": json.dumps({"questions": questions})}})
+    with pytest.raises(sources.InvalidReply):
+        read_answer(raw, "questions", 3)
 
 
-def test_live_summary(monkeypatch):
-    def request(url, payload, headers=None, **kwargs):
-        content = json.dumps({"summary": ["The authors compare two models."]})
-        return json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+def test_wrong_model_is_never_counted():
+    raw = json.dumps({"model": "unexpected-model", "message": {"content": '{"summary":["text"]}'}})
+    with pytest.raises(sources.InvalidReply, match="different model"):
+        read_answer(raw, "summary", 1)
 
-    monkeypatch.setattr("sources.request", request)
-    result = Providers(False, "test-key").summarize({"title": "Models", "abstract": "Comparison"}, print)
-    assert result == ("The authors compare two models.", "openai/gpt-oss-120b")
+
+def test_short_scholar_pause_waits_once(monkeypatch):
+    clock = [1000.0]
+    waits = []
+    calls = []
+
+    def advance(seconds):
+        waits.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr("providers.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("providers.time.sleep", advance)
+    provider = Providers(False)
+    provider.retry_at["Semantic Scholar"] = 1007.0
+    provider.sources["Semantic Scholar"] = lambda query, limit: calls.append(clock[0]) or []
+    provider.search("Semantic Scholar", "screen time", 10, print)
+    assert waits == [7] and calls == [1007]
+
+
+def test_local_inference_timeout_is_not_replayed(monkeypatch):
+    calls = []
+
+    def timeout(url, payload, *, timeout):
+        calls.append(timeout)
+        raise TimeoutError()
+
+    monkeypatch.setattr(sources, "request", timeout)
+    provider = Providers(False)
+    with pytest.raises(RuntimeError, match="180 seconds"):
+        provider.plan(TOPIC, print)
+    assert calls == [180]
+    summary, method = provider.summarize({"title": "Test", "abstract": "Sample."}, print)
+    assert summary == "Sample." and method == "Abstract excerpt (LLM unavailable)"
+    assert calls == [180, 180]
 
 
 SLEEP = "What is the relationship between screen time duration and sleep quality in children under 5?"
-CRITERIA = ("Children under 5", "Screen time", "sleep quality")
 
 
-@pytest.mark.parametrize("source", ["arXiv", "Semantic Scholar", "OpenAlex"])
-def test_grouped_search(source):
-    queries = [screening.query_for(source, CRITERIA, n) for n in range(1, 4)]
-    assert len(set(queries)) == 3
-    for query in queries:
-        assert all(term.casefold() in query.casefold() for term in CRITERIA)
-        assert query.count(" + " if source == "Semantic Scholar" else " AND ") >= 2
-        assert (" | " if source == "Semantic Scholar" else " OR ") in query
+
+def test_live_queries_use_question_only():
+    assert question_query("Semantic Scholar", SLEEP) == SLEEP
+    for name in ("arXiv", "OpenAlex"):
+        query = question_query(name, SLEEP)
+        assert "screen time duration" in query and "sleep quality" in query
+        assert "children under 5" in query and " OR " in query
+        assert " AND " not in query
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("Participants aged 6 to 17 years", screening.EXCLUDED),
-    ("Participants were young adults.", screening.EXCLUDED),
-    ("Children aged 2–5 years", screening.UNCLEAR),
-    ("Children aged 24 to 72 months", screening.UNCLEAR),
-    ("Children aged 3–4 years", screening.MEETS),
-    ("Children aged 6–48 months", screening.MEETS),
-    ("Preschool children", screening.UNCLEAR),
-    ("WHO guidelines for children under 5 years.", screening.UNCLEAR),
-    ("Children aged 4 years 9 months to 5 years 3 months.", screening.UNCLEAR),
-])
-def test_age_limits(text, expected):
-    result = screening.age_check(text)
-    assert result["status"] == expected
-    assert result["quote"] in text
-
-
-def test_screening_requires_verified_evidence(monkeypatch):
-    paper = {"abstract": "The participants were children aged 3–4 years. We measured screen time."}
-    items = [{"status": "Meets", "quote": value} for value in ("aged 3–4 years", "screen time", "sleep quality")]
-    content = json.dumps({"checks": items})
-    monkeypatch.setattr("sources.request", lambda *args, **kwargs: json.dumps(
-        {"choices": [{"message": {"content": content}}]}).encode())
-    checks, model = Providers(False, "test-key").screen(paper, CRITERIA, print)
-    assert [item["status"] for item in checks] == [screening.MEETS, screening.MEETS, screening.UNCLEAR]
-
-
-def test_measurements_alone_do_not_establish_relationship():
-    text = "Children aged 3–4 years participated. Screen time and sleep quality were assessed via parent questionnaire."
-    checks = screening.local_checks(CRITERIA, text)
-    assert [c["status"] for c in checks] == [screening.MEETS, screening.UNCLEAR, screening.UNCLEAR]
-
-
-def test_background_evidence_does_not_establish_outcome():
-    text = ("Research suggests that screen time is linked to language development. "
-            "This review examined correlates of screen time in children aged 0–36 months.")
-    checks = screening.local_checks(("Children under 5", "Screen time", "language development"), text)
-    assert checks[-1]["status"] == screening.UNCLEAR
-
-
-def test_eligibility_controls_retry(monkeypatch, tmp_path):
-    p = Providers(False)
-    p.local_available = False
-    p.sources = {"arXiv": None}
-    p.rephrase = lambda question, previous, log: "Reworded question"
-    p.summarize = lambda paper, log: ("Excerpt", "Sample")
-    monkeypatch.setattr(ranking, "rank", lambda question, rows: [.8] * len(rows))
-    records = [
-        "We examined the relationship between screen time and sleep quality in young adults.",
-        "We examined the relationship between screen time and sleep quality in children aged 2–6 years.",
-        "We studied children aged 3–4 years. We measured vitamin D.",
-    ]
-    accepted = "We examined the association between screen time and sleep quality in children aged 3–4 years."
-
-    def search(name, query, limit, log):
-        batch = records if "preschool" not in query else [accepted] * 3
-        return [{"url": f"https://arxiv.org/abs/{i}", "title": f"Paper {i}", "abstract": text, "year": 2024}
-                for i, text in enumerate(batch, 1 if batch is records else 4)]
-
-    p.search = search
-    plan = Plan(SLEEP, (SLEEP,), .4, 10, False, (CRITERIA,))
-    report = Planner(p, tmp_path).run(plan)
+def test_live_ranks_every_paper_without_screening(monkeypatch, tmp_path):
+    provider = Providers(False)
+    papers = ["Participants were young adults.", "Children aged 2 to 6 years.", "No age range reported."]
+    provider.search = lambda *args: [
+        {"url": f"https://arxiv.org/abs/{i}", "title": f"Paper {i}", "abstract": text}
+        for i, text in enumerate(papers)]
+    provider.summarize = lambda paper, log, *, question: (paper["abstract"], "Test")
+    provider.rephrase = lambda *args: pytest.fail("Three distinct papers should stop retrieval.")
+    monkeypatch.setattr(ranking, "rank", lambda question, rows: [.12, .7, -.1])
+    plan = Plan(SLEEP, (SLEEP,), .4, 10, False, ("arXiv",))
+    report = Planner(provider, tmp_path).run(plan)
     q = report["questions"][0]
-    assert [a["included_total"] for a in q["attempts"]] == [0, 3]
-    assert [p["decision"] for p in q["records"][:3]] == ["Excluded by criteria", "Needs review", "Needs review"]
-    assert not q["gap"]
-    assert all(r["summary"] for r in q["records"][3:])
-    assert "young adults" in (tmp_path / report["run_id"] / "report.md").read_text(encoding="utf-8")
+    assert report["cutoff"] is None and "criteria" not in q
+    assert q["ranked_ids"] == ["Q1-P2", "Q1-P1", "Q1-P3"]
+    assert not q["gap"] and len(q["attempts"]) == 1
+    assert all(r["decision"] == "Included" and "checks" not in r for r in q["records"])
+    md = (tmp_path / report["run_id"] / "report.md").read_text(encoding="utf-8")
+    assert "Needs review" not in md and "Required criteria" not in md
 
 
 def test_live_review_form(tmp_path, monkeypatch):
     from playwright.sync_api import sync_playwright
 
     monkeypatch.setattr(app, "OUTPUT", tmp_path)
-    monkeypatch.setattr(Providers, "plan", lambda self, topic, log: [{"question": SLEEP, "criteria": CRITERIA}])
+    monkeypatch.setattr(Providers, "plan", lambda self, topic, log: [SLEEP, *QUESTIONS[1:]])
+    monkeypatch.setattr(Providers, "summarize", lambda self, paper, log, *, question: ("Summary", "Test"))
     monkeypatch.setattr(Providers, "rephrase", lambda self, question, previous, log: question)
     monkeypatch.setattr(Providers, "search", lambda self, source, query, limit, log: [
         {"title": "Mixed ages", "year": 2024, "url": "https://arxiv.org/abs/1234",
          "abstract": "Children aged 2 to 6 years. Screen time and sleep quality were measured."}
     ] if source == "arXiv" else [])
-    monkeypatch.setattr(Providers, "screen", lambda self, paper, criteria, log, question:
-                        (screening.local_checks(criteria, paper["abstract"]), "Local checks"))
     monkeypatch.setattr(ranking, "rank", lambda question, rows: [.8] * len(rows))
     with app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
@@ -652,21 +609,26 @@ def test_live_review_form(tmp_path, monkeypatch):
             page.locator('[value="live"]').check()
             page.locator("#topic").fill(SLEEP)
             page.locator("#propose").click()
-            page.wait_for_selector(".criteria")
-            assert page.locator(".criteria input").count() == 3
+            page.wait_for_selector("#approve")
+            assert page.locator(".question textarea").count() == 3
+            assert not page.locator("#cutoff").is_visible()
+            assert not page.locator("#add").is_visible()
+            assert page.locator(".criteria").count() == 0
             selected = page.locator("#source-options input:checked")
             assert selected.evaluate_all("inputs => inputs.map(i => i.value)") == ["arXiv", "Semantic Scholar", "OpenAlex"]
             page.locator('#source-options [value="OpenAlex"]').uncheck()
-            page.locator(".criteria input").last.fill("Sleep quality | sleep disorders")
+            page.locator(".question textarea").first.fill("How does screen time affect sleep?")
             assert not list(tmp_path.iterdir())
             page.locator("#approve").click()
             page.wait_for_selector("#results")
-            assert "0 qualifying papers" in page.locator("#report").inner_text()
-            page.get_by_text("Needs review (1)", exact=False).first.click()
+            assert "1 ranked paper" in page.locator("#report").inner_text()
+            assert "Needs review" not in page.locator("#report").inner_text()
+            page.get_by_text("Original abstract", exact=True).first.click()
             assert "aged 2 to 6 years" in page.locator("#report").inner_text()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             saved = json.loads(next(tmp_path.glob("*/report.json")).read_text(encoding="utf-8"))
-            assert saved["questions"][0]["criteria"][2] == "Sleep quality | sleep disorders"
+            assert saved["questions"][0]["approved"] == "How does screen time affect sleep?"
+            assert saved["cutoff"] is None and "criteria" not in saved["questions"][0]
             assert saved["sources"] == ["arXiv", "Semantic Scholar"]
         finally:
             browser.close()
@@ -691,6 +653,9 @@ def test_browser(tmp_path, monkeypatch):
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.locator('[value="live"]').check()
             assert page.locator("#scholar-key").is_enabled()
+            assert page.locator("#openalex-key").is_enabled()
+            assert page.locator('input[type="password"]').count() == 2
+            assert page.locator("#compare, #key").count() == 0
             page.locator('[value="demo"]').check()
             page.route("**/plan", lambda route: route.abort(), times=1)
             page.locator("#propose").click()

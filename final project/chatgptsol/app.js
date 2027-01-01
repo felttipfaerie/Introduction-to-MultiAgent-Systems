@@ -14,14 +14,13 @@ function node(tag, text, parent) {
 function changeMode() {
   el("topic").readOnly = demo();
   el("topic").value = demo() ? sampleTopic : "";
-  el("credential").hidden = demo();
+  el("credential").hidden = el("manual").hidden = demo();
   el("notice").textContent = demo()
     ? "Try a fixed set of 12 arXiv papers. The demo uses local MiniLM scores, prepared questions and abstract excerpts. Each attempt reuses the sample."
-    : "Groq receives the topic and candidate abstracts for screening when a key is available. Ollama can run locally. Only the sources you select receive search terms after approval.";
+    : "Llama 3.2 runs locally through Ollama. Only the selected sources receive search terms after approval.";
 }
 
-function addQuestion(item = "") {
-  const text = typeof item === "string" ? item : item.question;
+function addQuestion(text = "") {
   const row = node("div", "", el("questions"));
   row.className = "question";
   const label = node("label", "", row);
@@ -31,26 +30,15 @@ function addQuestion(item = "") {
   field.maxLength = 600;
   field.value = text;
   field.required = true;
-  const remove = node("button", "Remove", row);
-  remove.type = "button";
-  remove.className = "secondary";
-  remove.onclick = () => {
-    row.remove();
-    renumber();
-    el("add").focus();
-  };
-  if (!demo()) {
-    const criteria = node("div", "", row);
-    criteria.className = "criteria";
-    ["Population or setting", "Exposure or method", "Outcome"].forEach((name, i) => {
-      const label = node("label", name, criteria);
-      const input = node("input", "", label);
-      input.type = "text";
-      input.maxLength = 250;
-      input.required = true;
-      input.value = item.criteria?.[i] || "";
-      input.placeholder = "Required concept";
-    });
+  if (demo()) {
+    const remove = node("button", "Remove", row);
+    remove.type = "button";
+    remove.className = "secondary";
+    remove.onclick = () => {
+      row.remove();
+      renumber();
+      el("add").focus();
+    };
   }
   renumber();
   if (!text) field.focus();
@@ -60,7 +48,7 @@ function renumber() {
   const rows = document.querySelectorAll(".question");
   rows.forEach((row, i) => {
     row.querySelector("span").textContent = "Question " + (i + 1);
-    row.querySelector("button").setAttribute("aria-label", "Remove question " + (i + 1));
+    row.querySelector("button")?.setAttribute("aria-label", "Remove question " + (i + 1));
   });
   el("approve").disabled = !rows.length;
 }
@@ -119,7 +107,7 @@ async function run(path, details) {
   try {
     if (!resume) {
       const {id} = await request(path, {
-        topic: el("topic").value.trim(), demo: demo(), key: demo() ? "" : el("key").value,
+        topic: el("topic").value.trim(), demo: demo(),
         scholar_key: path === "/approve" && !demo() ? el("scholar-key").value : "",
         openalex_key: path === "/approve" && !demo() ? el("openalex-key").value : "", ...details
       });
@@ -162,15 +150,10 @@ async function submit(path, details) {
   const result = await run(path, details);
   if (!result) return;
   if (path === "/plan") {
-    el("questions").replaceChildren();
-    result.forEach(addQuestion);
-    el("criteria-help").hidden = el("sources").hidden = demo();
-    el("plan").hidden = false;
-    el("plan").querySelector("h2").focus();
+    reviewPlan(result);
     return;
   }
   el("setup").hidden = el("plan").hidden = true;
-  el("key").value = "";
   el("scholar-key").value = "";
   el("openalex-key").value = "";
   el("results").hidden = false;
@@ -178,6 +161,27 @@ async function submit(path, details) {
   el("results").querySelector("h2").focus();
 }
 
+function reviewPlan(questions) {
+  el("questions").replaceChildren();
+  questions.forEach(addQuestion);
+  el("sources").hidden = demo();
+  el("add").hidden = el("demo-cutoff").hidden = el("cutoff").disabled = !demo();
+  el("ranking-note").textContent = demo()
+    ? "Papers must reach the demo cutoff."
+    : "All distinct papers with a title and abstract are ranked by similarity to the question.";
+  el("plan").hidden = false;
+  el("plan").querySelector("h2").focus();
+}
+
+el("manual").onclick = () => {
+  if (!el("topic").value.trim()) {
+    showError("Enter a research topic first.");
+    return;
+  }
+  el("error").textContent = "";
+  reviewPlan(["", "", ""]);
+  el("questions").querySelector("textarea").focus();
+};
 el("reconnect").onclick = () => submit(pending.path);
 el("setup").onsubmit = event => {
   event.preventDefault();
@@ -187,36 +191,26 @@ el("add").onclick = () => addQuestion();
 el("plan").onsubmit = event => {
   event.preventDefault();
   submit("/approve", {
-    approved: true, questions: Array.from(document.querySelectorAll(".question textarea"), f => f.value),
+    approved: true,
+    questions: Array.from(document.querySelectorAll(".question textarea"), f => f.value),
     sources: demo() ? [] : Array.from(document.querySelectorAll("#source-options input:checked"), input => input.value),
-    criteria: Array.from(document.querySelectorAll(".criteria"), group =>
-      Array.from(group.querySelectorAll("input"), input => input.value)),
-    cutoff: Number(el("cutoff").value), limit: Number(el("limit").value)
+    ...(demo() ? {cutoff: Number(el("cutoff").value)} : {}),
+    limit: Number(el("limit").value)
   });
 };
-
-function showChecks(paper, question, parent) {
-  if (!paper.checks) return;
-  const list = node("ul", "", parent);
-  for (const [i, check] of paper.checks.entries()) {
-    const quote = check.quote ? "“" + check.quote + "”" : "No supporting quote";
-    node("li", [question.criteria[i], check.status, quote, check.reason].join(" · "), list);
-  }
-  node("small", "Screening · " + paper.screening_method, parent);
-}
 
 function render(report) {
   const folder = "reports/" + report.run_id + "/";
   el("saved").textContent = (report.demo ? "Offline sample" : "Live search") +
-    " · Cutoff " + report.cutoff + " · Verified files saved in " + folder;
+    (report.demo ? " · Cutoff " + report.cutoff : " · Ranked by similarity") + " · Verified files saved in " + folder;
   el("md").href = folder + "report.md";
   el("json").href = folder + "report.json";
   node("h3", report.topic, el("report"));
   for (const q of report.questions) {
     const section = node("article", "", el("report"));
     node("h3", q.id + " · " + q.approved, section);
-    if (q.criteria?.length) node("p", "Required · " + q.criteria.join(" · "), section);
-    const status = node("p", q.ranked_ids.length + " qualifying papers" +
+    const count = q.ranked_ids.length;
+    const status = node("p", count + (count === 1 ? " ranked paper" : " ranked papers") +
       (q.gap ? " · Evidence gap" : ""), section);
     if (q.gap) status.className = "gap";
     for (const attempt of q.attempts) {
@@ -243,24 +237,11 @@ function render(report) {
       node("summary", "Original abstract", abstract);
       node("p", paper.abstract, abstract);
     }
-    const review = q.records.filter(r => r.decision === "Needs review");
-    if (review.length) {
-      const list = node("details", "", section);
-      node("summary", "Needs review (" + review.length + ") · excluded from the count", list);
-      for (const paper of review) {
-        const link = node("a", paper.title, node("p", "", list));
-        link.href = paper.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        showChecks(paper, q, list);
-      }
-    }
     const audit = node("details", "", section);
-    node("summary", "All scores and exclusions (" + q.records.length + ")", audit);
+    node("summary", "All retrieval records (" + q.records.length + ")", audit);
     for (const r of q.records) {
       const score = r.score === null ? "Unscored" : r.score.toFixed(4);
       node("p", [r.id, r.source, score, r.decision, r.title].join(" · "), audit);
-      showChecks(r, q, audit);
     }
   }
   el("progress").hidden = false;
@@ -275,7 +256,7 @@ function render(report) {
       warnings.push("Semantic Scholar limited requests. Check the wait time on the affected search before retrying.");
     }
   }
-  if (excerpts) warnings.push("Some summaries use abstract excerpts because the language models were unavailable.");
+  if (excerpts) warnings.push("Some summaries use abstract excerpts because local Llama could not produce a summary.");
   if (warnings.length) node("p", warnings.join(" "), el("saved").parentElement).className = "gap";
   el("status").textContent = "Storage verified both files.";
 }
@@ -298,7 +279,7 @@ request("/config").then(config => {
     box.value = name;
     label.append(" " + name);
   }
-  if (!config.screening_supported || !config.sources) {
+  if (!config.questions_only || !config.local_model || !config.sources) {
     el("inputs").disabled = true;
     showError("This tab is connected to an older server. Run Start.cmd, keep its console open and use the new window or the address shown in the console.");
   }

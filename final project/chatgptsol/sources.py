@@ -3,7 +3,6 @@ import json
 import math
 import re
 import time
-from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from tempfile import gettempdir
@@ -15,15 +14,19 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
 
-def request(url, payload=None, headers=None, *, response_headers=None):
+def request(url, payload=None, headers=None, *, response_headers=None, timeout=40):
     data = json.dumps(payload).encode() if payload is not None else None
     headers = {"User-Agent": "ResearchAssistant/0.1 (local research prototype)", **(headers or {})}
     if data:
         headers["Content-Type"] = "application/json"
-    with urlopen(Request(url, data, headers), timeout=40) as response:
+    with urlopen(Request(url, data, headers), timeout=timeout) as response:
         if response_headers is not None:
             response_headers.update((key.lower(), value) for key, value in response.headers.items())
         return response.read()
+
+
+class InvalidReply(RuntimeError):
+    """Validation failure with no provider text or credentials in its message."""
 
 
 class RateLimited(RuntimeError):
@@ -44,10 +47,15 @@ def retry_after(headers):
     return 0
 
 
-def retry(call, log, rate_delay=4, *, local=False):
+def retry(call, log, rate_delay=4, *, local=False, timeout=40):
     for attempt in range(2):
         try:
             return call()
+        except InvalidReply as error:
+            if attempt:
+                raise
+            log(f"{error}. Retrying once in 4s.")
+            time.sleep(4)
         except (OSError, ValueError, KeyError, TypeError, ET.ParseError) as error:
             status = error.code if isinstance(error, HTTPError) else None
             cause = error.reason if isinstance(error, URLError) else error
@@ -63,7 +71,9 @@ def retry(call, log, rate_delay=4, *, local=False):
                 explanation = messages.get(status, "Service temporarily unavailable" if status >= 500 else "Request failed")
                 reason = f"{explanation} (HTTP {status})"
             elif isinstance(cause, TimeoutError):
-                reason = "The service did not respond within 40 seconds"
+                reason = f"The service did not respond within {timeout} seconds"
+                if local:
+                    raise RuntimeError(reason) from error
             elif isinstance(cause, ConnectionRefusedError):
                 reason = "Connection refused. Check that the service is running"
                 if local:
@@ -88,7 +98,7 @@ def retry(call, log, rate_delay=4, *, local=False):
 # The launcher, comparison and key checker can run in separate processes.
 # Use the same monotonic clock for each provider, without storing credentials.
 RATE_DIR = Path(gettempdir())
-INTERVALS = {"arXiv": 3.1, "Semantic Scholar": 1.1, "Groq": 6.2}
+INTERVALS = {"arXiv": 3.1, "Semantic Scholar": 1.1}
 
 
 def interval_for(service, url):
@@ -102,36 +112,15 @@ def interval_for(service, url):
     return 0.04 if params.get("api_key") else 0.11
 
 
-def groq_seconds(value):
-    """Groq reset headers can contain durations such as 2m59.56s."""
-    match = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?", value or "")
-    if not match:
-        return 0
-    hours, minutes, seconds = match.groups()
-    return int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds or 0)
-
-
-def quota_wait(service, headers, token_estimate=0):
-    """Use only the provider's numeric counters and durations."""
-    if service == "Groq":
-        if headers.get("x-ratelimit-remaining-requests") == "0":
-            return groq_seconds(headers.get("x-ratelimit-reset-requests")) or 60
-        remaining = headers.get("x-ratelimit-remaining-tokens", "")
-        if remaining.isdigit() and int(remaining) < token_estimate:
-            return groq_seconds(headers.get("x-ratelimit-reset-tokens"))
+def quota_wait(service, headers):
+    """Use the remaining OpenAlex budget and its reset interval."""
     if service == "OpenAlex" and headers.get("x-ratelimit-remaining") == "0":
         reset = headers.get("x-ratelimit-reset", "")
         return int(reset) if reset.isdigit() else 60
     return 0
 
 
-def groq_pause(seconds, daily=False):
-    reset = datetime.now() + timedelta(seconds=seconds)
-    label = "Daily request limit reached" if daily else "Quota pause"
-    return RateLimited(f"{label}. Retry after {reset:%d %b %Y at %H:%M:%S} local time", seconds)
-
-
-def paced_request(service, url, payload=None, headers=None):
+def paced_request(service, url, headers=None):
     """Keep calls sequential per provider and share pacing across local tools."""
     clock = RATE_DIR / f"chatgptsol-{service.lower().replace(' ', '-')}.rate"
     with FileLock(str(clock) + ".lock", timeout=45):
@@ -146,18 +135,6 @@ def paced_request(service, url, payload=None, headers=None):
             last = 0
 
         wait = max(0, last + interval_for(service, url) - now, state.get("resume", 0) - now)
-        if service == "Groq" and state.get("token_reset", 0) > now:
-            # A conservative estimate, not the model's exact token count.
-            prompt_size = len(json.dumps(payload["messages"], ensure_ascii=False).encode("utf-8"))
-            estimate = math.ceil(prompt_size / 3) + payload["max_completion_tokens"]
-            if state["tokens"] < estimate:
-                wait = max(wait, state["token_reset"] - now)
-        if service == "Groq" and wait > 60:
-            daily = state.get("daily_limit", False)
-            # Older timing files recorded a successful daily reset as resume without a 429.
-            if "daily_limit" not in state and not state.get("paused") and state.get("resume", 0) > now:
-                daily = True
-            raise groq_pause(math.ceil(wait), daily)
         if wait > 0 and state.get("paused"):
             seconds = math.ceil(wait)
             raise RateLimited(f"{service} paused after HTTP 429. Retry in {seconds}s.", seconds)
@@ -172,9 +149,7 @@ def paced_request(service, url, payload=None, headers=None):
 
         limits = {}
         try:
-            if service == "Groq":
-                result = request(url, payload, headers, response_headers=limits)
-            elif service == "OpenAlex":
+            if service == "OpenAlex":
                 result = request(url, response_headers=limits)
             elif headers:
                 result = request(url, headers=headers)
@@ -191,11 +166,7 @@ def paced_request(service, url, payload=None, headers=None):
                 if repeated:
                     delay = max(60, delay)
                 state.update(limited_at=now, resume=now + delay, paused=repeated or delay > 60)
-                if service == "Groq":
-                    state["daily_limit"] = response_headers.get("x-ratelimit-remaining-requests") == "0"
                 clock.write_text(json.dumps(state), encoding="ascii")
-                if delay > 60 and service == "Groq":
-                    raise groq_pause(math.ceil(delay), state["daily_limit"]) from error
                 if delay > 60:
                     raise RateLimited(f"HTTP 429. {service} requires a wait of {math.ceil(delay)}s",
                                       math.ceil(delay)) from error
@@ -204,16 +175,9 @@ def paced_request(service, url, payload=None, headers=None):
             raise
 
         now = time.monotonic()
-        if service == "Groq":
-            remaining = limits.get("x-ratelimit-remaining-tokens", "")
-            if remaining.isdigit():
-                state["tokens"] = int(remaining)
-                state["token_reset"] = now + groq_seconds(limits.get("x-ratelimit-reset-tokens"))
         delay = quota_wait(service, limits)
         if delay:
             state["resume"] = now + delay
-            if service == "Groq":
-                state["daily_limit"] = True
         if len(state) > 1:
             clock.write_text(json.dumps(state), encoding="ascii")
         return result

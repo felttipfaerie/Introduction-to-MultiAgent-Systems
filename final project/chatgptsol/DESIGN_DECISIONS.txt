@@ -934,6 +934,258 @@ GROQ_API_KEY environment variable. Live searches still contact the selected
 sources and Groq remains subject to its account limits. No deployment or
 application change was required.
 
+27  Side-by-side model benchmark
+--------------------------------
+Date 30 December 2026
+
+[Rose] Rose asked to push the existing work, create a new branch and prepare
+a full comparison of Ollama Llama 3.2 3B and Groq GPT-OSS 120B. She requested
+the same question, query and timing, a PDF with papers, titles, summaries
+and find counts, and readiness for the Groq reset the following day.
+
+[ChatGPT] Pushed main through 5c48ec9 and feature/source-comparison through
+741b960 before creating feature/model-benchmark. The comparison is an
+optional live workflow. It uses the existing approval gate and permits
+manual questions to avoid spending a planning call. It compares screening
+and summarisation, with a single approved plan, retrieval and MiniLM score
+per candidate. If either model falls short of three papers, both receive
+the same expanded search, up to three attempts. This replaces independent
+rephrasing in the comparison to keep the inputs matched.
+
+[ChatGPT] The two workers start each batch together. Both summarise the
+union of accepted papers so the same titles can be compared even when
+inclusion differs. Model switching and abstract excerpts are disabled for
+this test. Failures are visible in partial reports. Shared local exclusions
+are excluded from model agreement. Counts describe question-paper pairs
+and separately deduplicated papers. Agreement alone cannot establish
+accuracy. The PDF contains linked titles, paired decisions and summaries,
+query details, counts and timings. JSON retains the evidence, messages and
+timestamps. Both are verified and saved in a local run folder. ReportLab
+and pypdf are new dependencies. The regular workflow retains its existing
+Markdown and JSON files and fallback behaviour.
+
+[Combined] ChatGPT asked about installing the local model and Rose chose
+installation and testing now. This supersedes the deferral in entry 20.
+Installed Ollama 0.40.26 using Windows Package Manager and downloaded
+llama3.2:latest, verified as the 3B model. Added a one-time Windows setup
+launcher. A real screening request timed out twice at 40 seconds while
+the model loaded. ChatGPT increased the Ollama inference timeout to 180
+seconds and stopped automatic timeout retries to avoid duplicate work.
+The subsequent local check on the saved DistilBERT example returned three
+matching quotations and a summary. This single check is not a quality
+benchmark.
+
+[ChatGPT] All 59 tests passed. The browser comparison, paired prompts,
+failure handling, empty results and PDF downloads were tested using
+simulated replies. The PDF was rendered and visually inspected. The live
+local app detected Llama and displayed the comparison button. No live Groq
+or search call was made for this work. The paired live results remain open
+until Rose runs the comparison after the quota reset.
+
+References https://docs.ollama.com/windows
+           https://ollama.com/library/llama3.2
+           https://docs.ollama.com/api/tags
+
+28  Search recovery and model response validation
+-------------------------------------------------
+Date 31 December 2026
+
+[Rose] Rose reported three tests with zero results. She asked for precise
+response validation errors, continuation after an individual summary
+failure and a fix that would apply to future runs, with tests.
+
+[ChatGPT] The three saved comparisons showed different outcomes. The
+screen-time run returned 60 records and 30 paired decisions. Groq accepted
+none and Llama accepted one. An Ollama screening error stopped the run.
+The first-programmer run returned no records and Semantic Scholar limited
+requests. The education and eye-strain run returned two records for one
+paper. A Groq summary failed validation twice and Q3 never ran. The rejected
+responses were unavailable, so their exact validation failures are unknown.
+
+[ChatGPT] Both live workflows now shorten multiword alternatives on retries.
+If no paper qualifies and the approved alternatives are exhausted, the
+last attempt can use a phrase from the original question. This addresses
+identical repeated searches when only two alternatives were supplied. The
+shared Retriever retains the original criteria for screening and records
+the actual search terms. Identical successful queries are still reused.
+The fallback may retrieve unrelated papers. The browser distinguishes
+empty retrieval from a lack of agreement on qualifying papers.
+
+[ChatGPT] The model adapters now give specific validation diagnostics without
+storing rejected text. A second invalid screening response or summary marks
+only the affected paper and model in the benchmark. Other papers and later
+questions continue. The PDF and JSON show the error and the comparison is
+marked incomplete. Service failures can still stop the run. The launcher
+now detects an earlier benchmark server and opens the updated version on
+a separate local port if needed.
+
+[ChatGPT] All 79 tests passed. Simulated responses verified a missing
+summary, continuation through Q3, screening recovery, privacy and the
+PDF layout. Public OpenAlex checks returned records for the four saved
+questions about programming history, education and eye strain. These were
+retrieval checks. The live model comparison was not repeated, and the
+checks do not establish eligibility or accuracy. This entry updates 19
+and 27.
+
+29  Return to the baseline for Llama testing
+--------------------------------------------
+Date 31 December 2026
+
+[Rose] Rose reported that the earlier version had worked and asked to
+abandon the benchmark branch and create a new branch for Llama testing.
+
+[ChatGPT] The latest comparison retrieved 57 records and screened 44
+distinct candidates. Groq included none and Llama included seven. The
+zero reported for shared inclusions represented the intersection. The
+last search for the readability question used only a population phrase.
+Llama accepted an unrelated paper about workplace interruptions. ChatGPT
+started changes to search specificity, evidence checks and short cooldowns.
+The work was interrupted before verification. Those edits and the earlier
+uncommitted changes from entry 28 are preserved in a local Git stash on
+feature/model-benchmark.
+
+[ChatGPT] Created feature/llama-testing from main at 5c48ec9 to restore
+the pre-benchmark application. Entries 27 and 28 document the comparison
+work historically. Only the decision log was carried forward. The new
+branch uses the original local Ollama fallback when no Groq key is set.
+Verified the installed Llama 3.2 3B model produced three questions, each
+with three criteria, in a local planning test. All 52 baseline tests passed.
+A fresh browser session displayed the live search controls. No live paper
+retrieval or full Llama quality test was run.
+
+30  Three questions without live eligibility filters
+----------------------------------------------------
+Date 31 December 2026
+
+[Rose] Rose said the filtration system was too tight. The first question
+in the deep-learning run had one result and 41 papers marked Needs review.
+She asked to remove the filters and criteria, keep the three questions and
+record this decision.
+
+[ChatGPT] The live Planner now returns three editable questions for approval.
+The removal supersedes the live eligibility rules in entry 07, the live
+cutoff in entry 03 and the retry changes in entry 28. The review form no
+longer asks for separate population, method or outcome criteria. There is
+no model eligibility call or Needs review queue. MiniLM scores determine
+order only. The live JSON cutoff is null. The default offline sample
+retains its own cutoff and question controls.
+
+[ChatGPT] The Retriever uses the approved question or its rephrasing.
+Semantic Scholar receives the question through regular relevance search.
+arXiv and OpenAlex use alternative phrases drawn from the wording so a
+paper can match part of the question. The per-source limit, open-access
+rules, source-link checks and deduplication still apply. Papers need a title
+and abstract for ranking and summarisation. The three-paper target counts
+distinct usable records. This can surface weak matches and increase summary
+calls. The separate source comparison retains its fixed Boolean queries.
+
+[ChatGPT] Replayed the saved run e78ef1eec5e9 from its titles and abstracts
+using MiniLM. The three questions now ranked 42, 30 and 20 papers compared
+with one, zero and zero originally. This was a ranking replay, not a new
+live run. OpenAlex returned ten records per question in separate retrieval
+checks. The browser displayed three editable questions from local Llama
+3.2 and no criteria or cutoff. All 38 current tests passed, including
+replacement tests for the retired screening rules. No live summaries were
+generated for the replay.
+
+31  New model comparison on the three-question workflow
+--------------------------------------------------------
+Date 31 December 2026
+
+[Rose] Rose asked to add the comparison again, build it from scratch,
+learn from the earlier failures and add tests to prevent their recurrence.
+
+[ChatGPT] Implemented the new comparison on feature/llama-testing using
+the question-only workflow in entry 30. The earlier comparison branch and
+stash were left separate. Live search offers an optional comparison and
+direct entry of three questions. Manual entry avoids a planning call.
+Both models use the same approved plan. The Retriever searches once per
+attempt and MiniLM ranks the same papers once. The comparison evaluates
+summaries. The retired eligibility criteria and cutoff remain absent.
+
+[ChatGPT] The two summary streams start together for each question. Each
+model receives the same question, title and abstract excerpt. Model times
+include retries and waits. The wall time also includes retrieval and ranking.
+Names, counts, elapsed times, individual outcomes and shared search details
+are recorded locally. A paper found under two questions counts once as a
+distinct paper and twice as a match. Complete pairs are counted separately
+from all finds. This addresses the misleading zero in entry 29. The PDF
+has linked papers and paired summaries. JSON and Markdown remain available.
+
+[ChatGPT] A missing or malformed response gets one retry. A second failure
+affects that paper only. A persistent quota, authentication or unavailable
+service can suspend one stream. The other model continues. A response
+from another model or an abstract excerpt cannot substitute for a missing
+summary. The log describes failed validation without exposing rejected
+content. The app checks Ollama and Groq key presence before retrieval,
+allows 180 seconds for local inference and waits out short remaining
+Semantic Scholar pauses of up to ten seconds. These changes address the
+failure, timing and coverage issues in entries 27 to 29.
+
+[ChatGPT] All 56 tests passed, including concurrent starts, identical
+prompts, duplicate counts, empty searches, validation, wrong model identity,
+missing keys, rate limits, continuation through Q3, browser controls and
+downloads. Rendered and inspected the PDF with a simulated missing summary.
+A separate local Llama request summarised the saved DistilBERT example
+in 4.05 seconds. The paired tests used simulated replies. No Groq key was
+available for a live comparison, so relative quality remains unverified.
+
+32  Summary readability and parsing
+-----------------------------------
+Date 1 January 2027
+
+[Rose] Rose made the assessment that Llama produced more concise summaries
+than Groq and was better for scanning results. She also found that Llama
+indicated whether the papers answered the question, while Groq did not.
+These judgments are Rose's own. She asked to record them and the parsing
+errors that motivated the change.
+
+[ChatGPT] The saved run 610ab271a89d had 53 ranked papers. Groq completed
+53 summaries and Llama completed 49. Among 49 complete pairs, Llama was
+shorter in 47. Median lengths were 181 characters for Llama and 357 for
+Groq. ChatGPT calculated these figures after Rose gave her assessment.
+
+[Combined] Llama triggered 11 format retries. Seven recovered and four
+failed again. Three final failures involved the expected list format and
+one involved two entries. ChatGPT proposed accepting a single string or
+joining two text entries, and Rose approved. The parser now accepts a
+single string or a list of one or two non-empty strings for a single
+summary. It joins two entries in order with one space. The full summary
+must fit within 600 characters. The change applies to both models in
+ordinary and paired runs. Question planning still requires three strings.
+
+[ChatGPT] All 66 tests passed. Simulated replies verified both alternative
+formats on the first request, the combined length boundary and rejection
+of invalid entries. A separate local Llama retest of the four affected
+papers succeeded on the first request for each. Two replies were strings
+and two were single-item lists. The original report was preserved. The
+two-entry format was verified in tests only. No new Groq calls were made.
+The launcher now checks for the updated parser before reusing a running
+server because the previous version was still listening on port 8765.
+
+33  Local Llama only
+--------------------
+Date 1 January 2027
+
+[Rose] Rose chose to remove Groq. Its limit was reached quickly, disrupting
+searches or risking extra costs. Requiring a key made the app harder to use.
+Rose found Llama's summaries more concise, easier to scan and more complete.
+
+[ChatGPT] Removed Groq, its key and quota handling, and the model comparison
+from the app. Llama 3.2 3B now handles planning, rephrasing and summaries
+locally. This supersedes entries 03 and 31 and retains the parser in entry 32.
+All 54 tests passed. Local Llama generated three questions and a summary.
+
+34  Llama testing branch
+------------------------
+Date 1 January 2027
+
+[Rose] Rose requested the branch merge.
+
+[ChatGPT] The merge into main covers the three-question workflow, flexible
+summary parsing and local Llama decision in entries 30 to 33. The full
+54-test suite passed before the merge.
+
 Next entry template
 -------------------
 Date and topic
