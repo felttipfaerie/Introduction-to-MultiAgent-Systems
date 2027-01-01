@@ -2,11 +2,11 @@
 from functools import partial
 import json
 import math
-import os
 from pathlib import Path
 import re
 import time
 
+import credentials
 import sources
 
 TOPIC = "Transformer models for natural language processing"
@@ -76,15 +76,23 @@ def read_answer(raw, field, count):
 
 
 class Providers:
-    def __init__(self, demo, *, scholar_key="", openalex_key=""):
+    live_sources = ("arXiv", "Semantic Scholar", "OpenAlex")
+
+    def __init__(self, demo, *, scholar_key="", openalex_key="", selected=None):
         self.demo = demo
-        self.scholar_key = scholar_key.strip() or os.getenv("SEMANTIC_SCHOLAR_API_KEY", "").strip()
-        self.openalex_key = openalex_key.strip() or os.getenv("OPENALEX_API_KEY", "").strip()
         self.retry_at = {}
-        self.sources = {"arXiv": sources.arxiv, "Semantic Scholar": partial(sources.scholar, key=self.scholar_key),
-                        "OpenAlex": partial(sources.openalex, key=self.openalex_key)}
+        self.scholar_key = self.openalex_key = ""
         if demo:
             self.sources = {"arXiv sample": self.sample}
+            return
+
+        selected = self.live_sources if selected is None else selected
+        if "Semantic Scholar" in selected:
+            self.scholar_key = credentials.resolve("scholar", scholar_key)
+        if "OpenAlex" in selected:
+            self.openalex_key = credentials.resolve("openalex", openalex_key)
+        self.sources = {"arXiv": sources.arxiv, "Semantic Scholar": partial(sources.scholar, key=self.scholar_key),
+                        "OpenAlex": partial(sources.openalex, key=self.openalex_key)}
 
     def sample(self, query, limit):
         rows = json.loads((ROOT / "demo.json").read_text(encoding="utf-8"))

@@ -10,9 +10,9 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 echo Repeating five practice questions with up to 10 papers per source.
-echo Paste each search key when prompted. The characters will stay hidden.
+echo Using saved or environment keys. Paste any missing keys privately or press Enter for anonymous access.
 echo The comparison uses local MiniLM scoring.
-".venv\Scripts\python.exe" -X utf8 -u "%~dp0compare_sources.py" --prompt-keys
+".venv\Scripts\python.exe" -X utf8 -u "%~dp0compare_sources.py" --prompt-missing
 set "comparison_status=%errorlevel%"
 if not "%comparison_status%"=="0" echo The comparison did not finish. Check the message above.
 pause

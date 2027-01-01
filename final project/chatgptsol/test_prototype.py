@@ -4,6 +4,7 @@ from threading import Thread
 import pytest
 
 import app
+import credentials
 import ranking
 from queries import question_query
 from agents import Plan, Planner
@@ -11,10 +12,132 @@ from providers import LOCAL_MODEL, Providers, TOPIC, QUESTIONS, read_answer
 import sources
 from sources import scholar
 
+read_windows_key = credentials.read
+
 
 @pytest.fixture(autouse=True)
 def isolate_rate_clocks(tmp_path, monkeypatch):
     monkeypatch.setattr("sources.RATE_DIR", tmp_path)
+    for _, variable in credentials.SERVICES.values():
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setattr(credentials, "read", lambda service: "")
+    monkeypatch.setattr(credentials, "target", lambda service: pytest.fail("Unexpected Windows key access"))
+
+
+def test_windows_saved_key_round_trip(monkeypatch):
+    import os
+    from uuid import uuid4
+
+    if os.name != "nt":
+        pytest.skip("Windows Credential Manager requires Windows")
+    monkeypatch.setattr(credentials, "read", read_windows_key)
+    name = "chatgptsol/test/" + uuid4().hex
+    monkeypatch.setattr(credentials, "target", lambda service: name)
+    try:
+        assert credentials.read("scholar") == ""
+        credentials.save("scholar", " test-key-one ")
+        assert credentials.read("scholar") == "test-key-one"
+        credentials.save("scholar", "test-key-two")
+        assert credentials.read("scholar") == "test-key-two"
+    finally:
+        credentials.forget("scholar")
+    assert credentials.read("scholar") == ""
+
+
+def test_saved_key_precedence_and_isolation(monkeypatch):
+    import compare_sources
+
+    saved = {"scholar": "stored-scholar", "openalex": "stored-openalex"}
+    monkeypatch.setattr(credentials, "read", saved.get)
+    assert Providers(False).scholar_key == "stored-scholar"
+    monkeypatch.setenv("SEMANTIC_SCHOLAR_API_KEY", "environment-key")
+    assert Providers(False).scholar_key == "environment-key"
+    assert Providers(False, scholar_key="override").scholar_key == "override"
+    assert Providers(False).openalex_key == "stored-openalex"
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("getpass.getpass", lambda prompt: pytest.fail("Unexpected key prompt"))
+    assert compare_sources.prompt_keys(only_missing=True) == {}
+    monkeypatch.setattr(credentials, "read", lambda service: pytest.fail("Unexpected read"))
+    assert not Providers(True).openalex_key
+    assert not Providers(False, selected=("arXiv",)).openalex_key
+
+
+def test_unavailable_store_keeps_one_search_override(monkeypatch):
+    def unavailable(service):
+        raise OSError("private diagnostic")
+
+    monkeypatch.setattr(credentials, "read", unavailable)
+    assert credentials.status("scholar")["saved"] is None
+    with pytest.raises(RuntimeError, match="Semantic Scholar key unavailable") as exc:
+        Providers(False, selected=("Semantic Scholar",))
+    assert "private diagnostic" not in str(exc.value)
+    assert Providers(False, scholar_key="one-run", selected=("Semantic Scholar",)).scholar_key == "one-run"
+
+
+def test_key_controls_and_reuse(tmp_path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from urllib.request import Request, urlopen
+    from urllib.error import HTTPError
+
+    store = {}
+    sent = []
+    monkeypatch.setattr(credentials, "read", lambda service: store.get(service, ""))
+    monkeypatch.setattr(credentials, "save", lambda service, value: store.update({service: credentials.validate(value)}))
+    monkeypatch.setattr(credentials, "forget", lambda service: store.pop(service, None))
+    monkeypatch.setattr(app, "OUTPUT", tmp_path)
+    monkeypatch.setattr(Providers, "plan", lambda self, topic, log: QUESTIONS)
+    monkeypatch.setattr(Providers, "rephrase", lambda self, question, previous, log: question)
+
+    def search(self, source, query, limit, log):
+        sent.append((source, self.scholar_key, self.openalex_key))
+        return []
+
+    monkeypatch.setattr(Providers, "search", search)
+    with app.LocalServer(("127.0.0.1", 0), app.Handler) as server, sync_playwright() as pw:
+        Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}"
+        browser = pw.chromium.launch(channel="msedge", headless=True)
+        try:
+            with pytest.raises(HTTPError) as exc:
+                urlopen(Request(url + "/keys", b'{"action":"forget","service":"scholar"}'))
+            assert exc.value.code == 403
+            page = browser.new_page(viewport={"width": 390, "height": 850})
+            page.goto(url)
+            page.locator('[value="live"]').check()
+            page.locator("#credential summary").click()
+            page.wait_for_selector("#scholar-status:has-text('No saved key')")
+            page.locator("#scholar-key").fill("invalid key")
+            page.locator("#scholar-save").click()
+            page.wait_for_selector("#key-error:has-text('without spaces')")
+            assert not store
+            for name in ("scholar", "openalex"):
+                page.locator(f"#{name}-key").fill("dummy-" + name)
+                page.locator(f"#{name}-save").click()
+                page.wait_for_selector(f"#{name}-status:has-text('Saved on this computer')")
+                assert page.locator(f"#{name}-key").input_value() == ""
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            for _ in range(2):
+                page.reload()
+                page.locator('[value="live"]').check()
+                page.wait_for_selector("#key-count:has-text('2 saved')")
+                assert "dummy-" not in page.content()
+                page.locator("#topic").fill("Computing")
+                page.locator("#propose").click()
+                page.locator("#approve").click()
+                page.wait_for_selector("#results")
+                assert "dummy-" not in page.content()
+                assert all("dummy-" not in f.read_text(encoding="utf-8") for f in tmp_path.glob("*/report.*"))
+            assert len(sent) == 18
+            assert all(s == "dummy-scholar" and o == "dummy-openalex" for _, s, o in sent)
+            page.locator("#restart").click()
+            page.locator('[value="live"]').check()
+            page.locator("#credential summary").click()
+            page.locator("#scholar-forget").click()
+            page.wait_for_selector("#scholar-status:has-text('No saved key')")
+            assert store == {"openalex": "dummy-openalex"}
+        finally:
+            browser.close()
+            server.shutdown()
 
 
 def test_approval(tmp_path):

@@ -4,6 +4,59 @@ const token = document.querySelector('meta[name="session"]').content;
 const demo = () => document.querySelector('[name="mode"]:checked').value === "demo";
 let sampleTopic;
 
+const services = ["scholar", "openalex"];
+const keyStatus = {};
+let updatingKeys = false;
+
+function showKeyStatus(states) {
+  Object.assign(keyStatus, states);
+  const count = services.filter(name => keyStatus[name]?.saved).length;
+  el("key-count").textContent = count ? " · " + count + " saved" : "";
+  for (const [name, state] of Object.entries(states)) {
+    const saved = state.saved === null ? "Saved key unavailable." :
+      state.saved ? "Saved on this computer." : "No saved key.";
+    el(name + "-status").textContent = saved + (state.environment ? " Environment key takes priority." : "");
+    el(name + "-forget").hidden = state.saved === false;
+  }
+}
+
+async function updateKeys(action, service) {
+  if (updatingKeys) return;
+  updatingKeys = true;
+  el("key-error").textContent = "";
+  const data = {action, service};
+  if (action === "save") data.key = el(service + "-key").value;
+  if (service) el(service + "-key").readOnly = true;
+  const buttons = el("credential").querySelectorAll("button");
+  buttons.forEach(button => button.disabled = true);
+  try {
+    showKeyStatus(await request("/keys", data));
+    if (service) {
+      el(service + "-key").value = "";
+      el(service + "-key").focus();
+    }
+  } catch (error) {
+    el("credential").open = true;
+    el("key-error").textContent = error.message;
+  } finally {
+    updatingKeys = false;
+    if (service) el(service + "-key").readOnly = false;
+    for (const name of services) {
+      el(name + "-forget").disabled = false;
+      el(name + "-save").disabled = !el(name + "-key").value.trim();
+    }
+  }
+}
+
+for (const name of services) {
+  const field = el(name + "-key");
+  field.oninput = () => {
+    el(name + "-save").disabled = updatingKeys || !field.value.trim();
+  };
+  el(name + "-save").onclick = () => updateKeys("save", name);
+  el(name + "-forget").onclick = () => updateKeys("forget", name);
+}
+
 function node(tag, text, parent) {
   const item = document.createElement(tag);
   item.textContent = text;
@@ -15,6 +68,7 @@ function changeMode() {
   el("topic").readOnly = demo();
   el("topic").value = demo() ? sampleTopic : "";
   el("credential").hidden = el("manual").hidden = demo();
+  if (!demo()) updateKeys("status");
   el("notice").textContent = demo()
     ? "Try a fixed set of 12 arXiv papers. The demo uses local MiniLM scores, prepared questions and abstract excerpts. Each attempt reuses the sample."
     : "Llama 3.2 runs locally through Ollama. Only the selected sources receive search terms after approval.";
@@ -147,6 +201,10 @@ async function run(path, details) {
 }
 
 async function submit(path, details) {
+  if (updatingKeys && path === "/approve") {
+    showError("Wait for the API key update to finish, then approve the search.");
+    return;
+  }
   const result = await run(path, details);
   if (!result) return;
   if (path === "/plan") {
@@ -262,13 +320,17 @@ function render(report) {
 }
 
 el("restart").onclick = () => location.reload();
-el("inputs").oninput = () => { el("plan").hidden = true; };
+el("credential").ontoggle = () => {
+  if (el("credential").open && !updatingKeys) updateKeys("status");
+};
+el("inputs").oninput = event => {
+  if (!el("credential").contains(event.target)) el("plan").hidden = true;
+};
 document.querySelectorAll('[name="mode"]').forEach(radio => radio.onchange = changeMode);
 el("inputs").disabled = true;
 request("/config").then(config => {
   sampleTopic = config.topic;
   el("scholar-key").disabled = !config.scholar_key_supported;
-  el("scholar-note").hidden = !!config.scholar_key_supported;
   changeMode();
   el("inputs").disabled = false;
   for (const name of config.sources || []) {
@@ -279,7 +341,7 @@ request("/config").then(config => {
     box.value = name;
     label.append(" " + name);
   }
-  if (!config.questions_only || !config.local_model || !config.sources) {
+  if (!config.questions_only || !config.local_model || !config.sources || !config.saved_keys) {
     el("inputs").disabled = true;
     showError("This tab is connected to an older server. Run Start.cmd, keep its console open and use the new window or the address shown in the console.");
   }

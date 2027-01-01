@@ -12,6 +12,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
+import credentials
 import ranking
 import sources
 from agents import Retriever, identifiers
@@ -37,22 +38,28 @@ LIMIT = 10
 CUTOFF = 0.40
 
 
-def prompt_keys():
+def prompt_keys(*, only_missing=False):
     """Only collect credentials from a console that can hide input."""
     if not sys.stdin.isatty():
         raise SystemExit("Open Repeat comparison.cmd in a local terminal to enter keys privately.")
-    credentials = {}
+    values = {}
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
-        for name, field in (("Semantic Scholar", "scholar_key"), ("OpenAlex", "openalex_key")):
+        for service, (name, _) in credentials.SERVICES.items():
+            field = service + "_key"
+            if only_missing:
+                state = credentials.status(service)
+                if state["environment"] or state["saved"]:
+                    print(f"{name}: using the configured key.")
+                    continue
             try:
-                value = getpass.getpass(f"{name} API key (hidden, press Enter to use the environment or anonymous access): ").strip()
+                value = getpass.getpass(f"{name} API key (hidden, press Enter to use a configured key or anonymous access): ").strip()
             except (getpass.GetPassWarning, EOFError, KeyboardInterrupt):
                 raise SystemExit("Key entry cancelled. No searches were started.") from None
             if any(c.isspace() for c in value) or not value.isascii():
                 raise SystemExit(f"Check the {name} key for spaces or non-ASCII characters. No searches were started.")
-            credentials[field] = value
-    return credentials
+            values[field] = value
+    return values
 
 
 def check_keys(scholar_key="", openalex_key=""):
@@ -216,11 +223,18 @@ def summarize(run):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Repeat five practice questions across three sources.")
     parser.add_argument("--prompt-keys", action="store_true", help="Enter search keys privately for this run.")
+    parser.add_argument("--prompt-missing", action="store_true", help="Ask only for keys that are not configured.")
     parser.add_argument("--check-keys", action="store_true", help="Test each supplied search key once without running the comparison.")
     args = parser.parse_args()
-    if args.check_keys:
-        sys.exit(0 if check_keys(**prompt_keys()) else 1)
-    run = collect(**prompt_keys()) if args.prompt_keys else collect()
+    try:
+        keys = {}
+        if args.prompt_keys or args.prompt_missing or args.check_keys:
+            keys = prompt_keys(only_missing=not args.prompt_keys)
+        if args.check_keys:
+            sys.exit(0 if check_keys(**keys) else 1)
+        run = collect(**keys)
+    except (ValueError, RuntimeError) as error:
+        sys.exit(str(error))
     run["summary"] = summarize(run)
     output = Path(__file__).with_name("reports") / ("source-comparison-" + run["started"][:19].replace(":", "-"))
     output.mkdir(parents=True)

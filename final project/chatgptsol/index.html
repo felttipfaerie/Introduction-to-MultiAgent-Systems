@@ -22,13 +22,30 @@
       <p id="notice"></p>
       <label for="topic">Research topic</label>
       <textarea id="topic" rows="2" required maxlength="500"></textarea>
-      <div id="credential" hidden>
-        <label for="scholar-key">Semantic Scholar API key <small>Optional. Anonymous requests share a rate limit.</small></label>
-        <input id="scholar-key" type="password" autocomplete="off" placeholder="Session only">
-        <small id="scholar-note" hidden>Restart Start.cmd to enable the Semantic Scholar key.</small>
-        <label for="openalex-key">OpenAlex API key <small>Optional. Free keys increase your daily allowance.</small></label>
-        <input id="openalex-key" type="password" autocomplete="off" placeholder="Session only">
-      </div>
+      <details id="credential" hidden>
+        <summary>Search API keys <span id="key-count"></span></summary>
+        <small>Save a key in Windows Credential Manager for this account on this computer.
+          A key left in a field overrides the saved key for one search.</small>
+        <div class="key-field">
+          <label for="scholar-key">Semantic Scholar API key</label>
+          <small id="scholar-status" role="status"></small>
+          <input id="scholar-key" type="password" maxlength="2560" autocomplete="off" placeholder="Optional" aria-describedby="scholar-status">
+          <div class="actions">
+            <button type="button" class="secondary" id="scholar-save" disabled>Save key</button>
+            <button type="button" class="secondary" id="scholar-forget" hidden>Forget saved key</button>
+          </div>
+        </div>
+        <div class="key-field">
+          <label for="openalex-key">OpenAlex API key</label>
+          <small id="openalex-status" role="status"></small>
+          <input id="openalex-key" type="password" maxlength="2560" autocomplete="off" placeholder="Optional" aria-describedby="openalex-status">
+          <div class="actions">
+            <button type="button" class="secondary" id="openalex-save" disabled>Save key</button>
+            <button type="button" class="secondary" id="openalex-forget" hidden>Forget saved key</button>
+          </div>
+        </div>
+        <p id="key-error" role="alert"></p>
+      </details>
       <div class="actions">
         <button id="propose">Suggest questions</button>
         <button id="manual" type="button" class="secondary" hidden>Enter three questions</button>

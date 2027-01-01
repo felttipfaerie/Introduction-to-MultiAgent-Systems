@@ -1239,6 +1239,45 @@ tied it at 48 of 72 suggestions passing both checks. The local main branch
 contains a copy of the report in computing-prompt-report.pdf. The trial
 branch had no unique commits and was removed.
 
+37  Remember search API keys
+----------------------------
+Date 1 January 2027
+
+[Rose] Rose asked for local reuse of API keys because repeated entry for
+each query was frustrating. She asked to commit outstanding work and start
+a new branch. Main was clean at d3748f6. ChatGPT created the branch
+feature/remember-search-keys.
+
+[ChatGPT] The browser previously cleared both fields after a completed
+search and reloaded on New search. Added optional Save key and Forget
+saved key controls in Live search. Windows Credential Manager keeps
+separate Semantic Scholar and OpenAlex entries for the current Windows
+account on this computer. Explicit saving keeps one-off entry available
+and avoids writing credentials into the project or browser storage.
+Only presence and environment status return to the browser. A saved
+status does not establish that the service accepts the key.
+
+[ChatGPT] A typed key takes priority for one search, then the existing
+environment variable, then the saved key. Without a configured key,
+anonymous access remains available. A failed store read is reported
+rather than silently switching to anonymous access. Retrieval resolves
+keys for selected services only. Offline demo and question generation
+do not need keys. The launcher checks for saved-key support to avoid
+reusing a stale server.
+
+[ChatGPT] Updated the console tools from entries 12 and 13 to reuse
+configured keys and prompt privately for missing ones. Explicit
+--prompt-keys still allows one-run overrides. No new services or
+dependencies were added. There are no changes to the three-question
+workflow, source timing or ranking.
+
+[ChatGPT] All 58 tests passed. The Windows round trip used a temporary
+dummy entry. Browser tests covered saving, reloading, reuse, removal,
+invalid input, session protection and report privacy. A separate process
+confirmed persistence and correct provider routing with simulated HTTP
+responses. Temporary entries were removed. No real API keys or live
+authenticated searches were used.
+
 Next entry template
 -------------------
 Date and topic

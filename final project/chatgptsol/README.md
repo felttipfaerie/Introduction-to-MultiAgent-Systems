@@ -17,7 +17,17 @@ The demo uses a fixed topic, transformer models for natural language processing.
 
 Start Ollama with Llama 3.2 3B installed. On a new machine, install [Ollama for Windows](https://ollama.com/download/windows) and run `ollama pull llama3.2` once. Choose **Live search** and enter an English topic. Planning, rephrasing and summaries run locally without a model key.
 
-For Semantic Scholar, you can optionally enter a separate API key in Live search or set SEMANTIC_SCHOLAR_API_KEY before starting the app. Request one at https://www.semanticscholar.org/product/api#api-key-form. Anonymous requests share a quota. The app sends this key only to Semantic Scholar and excludes it from reports and logs.
+### Save your search keys
+
+Choose **Live search** and expand **Search API keys**. Paste your Semantic Scholar key and choose **Save key**. Repeat for OpenAlex. The fields clear and the app shows how many keys are saved. You can now leave both fields blank for future searches, including after restarting Start.cmd.
+
+Saving is optional. Windows Credential Manager keeps each saved key for your Windows account on this computer. The app only returns the saved status to the browser. The keys stay out of reports and activity logs. Only the corresponding selected service receives its key during retrieval. Saving checks the format. Use **Check search keys.cmd** to test whether a service accepts its key.
+
+- **One search** — leave a key in its field and approve the search without saving. This overrides the configured key for that search.
+- **Replace** — paste the new value and choose **Save key** again.
+- **Remove** — choose **Forget saved key** for that service. This removes its Windows entry. A configured environment variable still applies.
+
+The app uses a typed key first, then the service's environment variable, then the Windows entry. The variables are SEMANTIC_SCHOLAR_API_KEY and OPENALEX_API_KEY. With no key, the app uses anonymous access. [Semantic Scholar keys](https://www.semanticscholar.org/product/api#api-key-form) and [OpenAlex keys](https://help.openalex.org/api/authentication/) are separate. arXiv requires no key.
 
 ### Request timing and rate limits
 
@@ -36,7 +46,7 @@ Llama receives the approved question, title and first 5,500 characters of each a
 
 Choose **Suggest questions** and edit the three questions before approving the search. Live search uses the question wording alone. Each distinct paper with a valid source link, title and abstract is ranked and summarised. The similarity score determines the order. The live workflow has no eligibility checks, review queue or minimum score.
 
-The review screen lets you select arXiv, Semantic Scholar and OpenAlex before approval. All three start selected. Only selected sources receive queries. Each report records the selected sources, elapsed search time and the status of each request. OpenAlex accepts an optional key in the browser or via OPENALEX_API_KEY. It searches titles and abstracts of open-access works. Semantic Scholar uses its open-access filter. Free access does not establish a reuse licence. The app requests metadata and abstracts only. The app retries transient errors once and records failures alongside successful results. The service may limit anonymous requests. A valid source link in the report means the URL passed a format check. Check the paper page for availability, corrections and withdrawal notices.
+The review screen lets you select arXiv, Semantic Scholar and OpenAlex before approval. All three start selected. Only selected sources receive queries. Each report records the selected sources, elapsed search time and the status of each request. It searches titles and abstracts of open-access works. Semantic Scholar uses its open-access filter. Free access does not establish a reuse licence. The app requests metadata and abstracts only. The app retries transient errors once and records failures alongside successful results. The service may limit anonymous requests. A valid source link in the report means the URL passed a format check. Check the paper page for availability, corrections and withdrawal notices.
 
 ## Design decisions
 
@@ -64,9 +74,9 @@ python -m venv .venv
 
 ## Compare the three providers
 
-To check the two search keys first, double-click **Check search keys.cmd**. Each supplied key gets one small search, without retries or a report. A successful response means that the search worked with that key supplied. A 401 indicates authentication failure, a 403 indicates denied access and a 429 indicates a rate limit. A 429 alone cannot confirm key validity. The checker shows the provider's Retry-After delay when available or the remaining local pause if a request is deferred. This check uses the regular search endpoint. The separate source comparison uses the bulk endpoint. Both share the same per-second limit. Press Enter to skip a key if no corresponding environment variable is set. Use the actual API keys, not account passwords or verification codes.
+To check the two search keys first, double-click **Check search keys.cmd**. Each supplied key gets one small search, without retries or a report. A successful response means that the search worked with that key supplied. A 401 indicates authentication failure, a 403 indicates denied access and a 429 indicates a rate limit. A 429 alone cannot confirm key validity. The checker shows the provider's Retry-After delay when available or the remaining local pause if a request is deferred. This check uses the regular search endpoint. The separate source comparison uses the bulk endpoint. Both share the same per-second limit. The checker uses configured keys automatically. For a missing key, paste it privately or press Enter to skip. Use the actual API keys, not account passwords or verification codes.
 
-Double-click **Repeat comparison.cmd** in chatgptsol to enter keys privately for one run. Paste your Semantic Scholar key, press Enter, then do the same for OpenAlex. The console hides the characters. Press Enter on a blank prompt to use the corresponding environment variable or anonymous access. The keys are passed directly to the search providers in memory. The app's browser fields are separate from this launcher. The comparison uses local MiniLM.
+Double-click **Repeat comparison.cmd** in chatgptsol to use saved or environment keys. The console prompts only for missing keys. Paste a key for this run or press Enter for anonymous access. The console hides the characters. For a private one-run override, run `.venv/Scripts/python -X utf8 compare_sources.py --prompt-keys`. Leave either prompt blank to use its configured key. The comparison uses local MiniLM.
 
 Alternatively, run `.venv/Scripts/python -X utf8 compare_sources.py` from chatgptsol to repeat the five practice questions. This sends public search terms to all three sources and uses your configured keys if available. Each provider receives one query per question with the same three concepts. The fixed ten-record limit keeps the sample comparable. The script runs the Retriever and MiniLM without rephrasing, LLM screening or summarisation. Each dated folder under reports contains data.json with the queries, per-request response times, delays, statuses, rankings and deduplicated counts. Reports remain local. Each question's retrieval_seconds measures elapsed wall time across concurrent searches. Per-source times can overlap, so their sum is not the run duration.
 

@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 from urllib.request import urlopen
 
+import credentials
 from agents import Plan, Planner
 from providers import LOCAL_MODEL, Providers, ROOT, TOPIC
 
@@ -36,7 +37,7 @@ def approved(data):
         raise ValueError("Use the fixed demo topic.")
     selected = tuple(data.get("sources", []))
     if not data["demo"] and "sources" in data and (
-        not selected or len(selected) != len(set(selected)) or not set(selected) <= set(Providers(False).sources)
+        not selected or len(selected) != len(set(selected)) or not set(selected) <= set(Providers.live_sources)
     ):
         raise ValueError("Choose at least one available search source.")
     return Plan(topic, questions, cutoff, limit, data["demo"], selected)
@@ -44,12 +45,14 @@ def approved(data):
 
 def worker(job, data):
     try:
-        providers = Providers(data["demo"], scholar_key=data.get("scholar_key", ""),
-                              openalex_key=data.get("openalex_key", ""))
         if data["action"] == "plan":
+            providers = Providers(data["demo"], selected=())
             result = providers.plan(data["topic"], job["events"].append)
         else:
             plan = approved(data)
+            providers = Providers(plan.demo, selected=plan.sources or None,
+                                  scholar_key=data.get("scholar_key", ""),
+                                  openalex_key=data.get("openalex_key", ""))
             result = Planner(providers, OUTPUT).run(plan, job["events"].append)
         job.update(result=result, done=True)
     except (RuntimeError, ValueError, OSError) as exc:
@@ -90,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/config":
             return self.send({"topic": TOPIC, "app": "chatgptsol", "scholar_key_supported": True,
                               "questions_only": True, "local_model": LOCAL_MODEL,
-                              "sources": list(Providers(False).sources)})
+                              "saved_keys": True, "sources": list(Providers.live_sources)})
         parts = self.path.split("/")
         allowed = {"report.md": "text/plain", "report.json": "application/json"}
         if len(parts) == 4 and parts[1] == "reports" and parts[3] in allowed:
@@ -109,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length < 65536:
                 raise ValueError()
             data = json.loads(self.rfile.read(length))
+            if self.path == "/keys":
+                return self.manage_keys(data)
             if self.path == "/status":
                 job = jobs.get(data["id"])
                 if job is None:
@@ -130,10 +135,29 @@ class Handler(BaseHTTPRequestHandler):
                 job = jobs[job_id] = {"events": [], "done": False}
                 threading.Thread(target=worker, args=(job, data), daemon=True).start()
             self.send({"id": job_id})
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self.send({"error": "The request was unreadable. Reload the page and try again."}, status=400)
         except ValueError as exc:
             self.send({"error": str(exc) or "Check the topic, questions and limit."}, status=400)
         except (KeyError, TypeError, AttributeError):
             self.send({"error": "The request was incomplete. Reload the page and try again."}, status=400)
+
+    def manage_keys(self, data):
+        action = data["action"]
+        if action == "status":
+            return self.send({name: credentials.status(name) for name in credentials.SERVICES})
+        service = data["service"]
+        if service not in credentials.SERVICES or action not in ("save", "forget"):
+            return self.send({"error": "Choose a search service and a valid key action."}, status=400)
+        try:
+            if action == "save":
+                credentials.save(service, data["key"])
+            else:
+                credentials.forget(service)
+        except OSError:
+            return self.send({"error": "Windows Credential Manager could not update this key. "
+                                       "Check your Windows account or enter a key for one search."}, status=503)
+        self.send({service: credentials.status(service)})
 
 
 def open_window(url):
@@ -173,7 +197,8 @@ def main():
             config = {}
         if isinstance(config, dict) and config.get("app") == "chatgptsol":
             if (config.get("questions_only") is True and config.get("local_model") == LOCAL_MODEL
-                    and config.get("sources") == list(Providers(False).sources)):
+                    and config.get("saved_keys") is True
+                    and config.get("sources") == list(Providers.live_sources)):
                 open_window(url)
                 return
             print("An older server is still running. Opening the updated app at a new address.", flush=True)
