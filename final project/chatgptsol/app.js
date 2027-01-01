@@ -8,8 +8,12 @@ const services = ["scholar", "openalex"];
 const keyStatus = {};
 let updatingKeys = false;
 
-function showKeyStatus(states) {
+function showKeyStatus(states, enteringLive) {
   Object.assign(keyStatus, states);
+  const configured = services.every(name => keyStatus[name]?.saved || keyStatus[name]?.environment);
+  const panel = el("credential");
+  panel.querySelector("summary").hidden = !configured;
+  if (!configured || enteringLive) panel.open = !configured;
   const count = services.filter(name => keyStatus[name]?.saved).length;
   el("key-count").textContent = count ? " · " + count + " saved" : "";
   for (const [name, state] of Object.entries(states)) {
@@ -20,7 +24,7 @@ function showKeyStatus(states) {
   }
 }
 
-async function updateKeys(action, service) {
+async function updateKeys(action, service, enteringLive = false) {
   if (updatingKeys) return;
   updatingKeys = true;
   el("key-error").textContent = "";
@@ -30,13 +34,14 @@ async function updateKeys(action, service) {
   const buttons = el("credential").querySelectorAll("button");
   buttons.forEach(button => button.disabled = true);
   try {
-    showKeyStatus(await request("/keys", data));
+    showKeyStatus(await request("/keys", data), enteringLive);
     if (service) {
       el(service + "-key").value = "";
       el(service + "-key").focus();
     }
   } catch (error) {
     el("credential").open = true;
+    el("credential").querySelector("summary").hidden = true;
     el("key-error").textContent = error.message;
   } finally {
     updatingKeys = false;
@@ -68,7 +73,7 @@ function changeMode() {
   el("topic").readOnly = demo();
   el("topic").value = demo() ? sampleTopic : "";
   el("credential").hidden = el("manual").hidden = demo();
-  if (!demo()) updateKeys("status");
+  if (!demo()) updateKeys("status", undefined, true);
   el("notice").textContent = demo()
     ? "Try a fixed set of 12 arXiv papers. The demo uses local MiniLM scores, prepared questions and abstract excerpts. Each attempt reuses the sample."
     : "Llama 3.2 runs locally through Ollama. Only the selected sources receive search terms after approval.";
@@ -321,7 +326,7 @@ function render(report) {
 
 el("restart").onclick = () => location.reload();
 el("credential").ontoggle = () => {
-  if (el("credential").open && !updatingKeys) updateKeys("status");
+  if (el("credential").open && !el("credential").querySelector("summary").hidden) updateKeys("status");
 };
 el("inputs").oninput = event => {
   if (!el("credential").contains(event.target)) el("plan").hidden = true;

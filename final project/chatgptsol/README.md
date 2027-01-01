@@ -19,7 +19,7 @@ Start Ollama with Llama 3.2 3B installed. On a new machine, install [Ollama for 
 
 ### Save your search keys
 
-Choose **Live search** and expand **Search API keys**. Paste your Semantic Scholar key and choose **Save key**. Repeat for OpenAlex. The fields clear and the app shows how many keys are saved. You can now leave both fields blank for future searches, including after restarting Start.cmd.
+Choose **Live search**. Both key fields appear directly if either service lacks a configured key. Paste your Semantic Scholar key and choose **Save key**. Repeat for OpenAlex. The fields clear after saving. When both services have saved or environment keys, **Search API keys** starts collapsed on the next visit. Expand it to edit or remove a key. You can leave both fields blank for future searches, including after restarting Start.cmd.
 
 Saving is optional. Windows Credential Manager keeps each saved key for your Windows account on this computer. The app only returns the saved status to the browser. The keys stay out of reports and activity logs. Only the corresponding selected service receives its key during retrieval. Saving checks the format. Use **Check search keys.cmd** to test whether a service accepts its key.
 

@@ -1278,6 +1278,62 @@ confirmed persistence and correct provider routing with simulated HTTP
 responses. Temporary entries were removed. No real API keys or live
 authenticated searches were used.
 
+38  Security rationale for saved keys and outstanding risks
+----------------------------------------------------------
+Date 1 January 2027
+
+[Rose] Rose clarified the reasons for entry 37. Re-entering keys was
+frustrating and time-consuming. Her workaround was to keep them in a
+plain-text file on her desktop. She raised the risk that other users
+might adopt similar workarounds and expose their keys. Reducing that
+risk was also a reason for offering local credential storage.
+
+[ChatGPT] Windows Credential Manager stores the keys as generic
+credentials. Malware running under the user's Windows account could
+retrieve them. Someone using the unlocked account could run searches
+against the user's quota. These are potential risks.
+
+[Rose] Rose asked for both risks to be recorded here and tracked as a
+possible future improvement.
+
+[ChatGPT] Created POTENTIAL_IMPROVEMENTS.txt and recorded the risks as
+open item 01. The options listed there are proposals for review. This
+documentation update leaves the storage and search behaviour unchanged.
+
+39  Keep search key fields visible during setup
+-----------------------------------------------
+Date 1 January 2027
+
+[ChatGPT] While implementing entry 37, ChatGPT put both API key fields
+behind a collapsed dropdown on every visit to Live search. This changed
+the existing interface without Rose requesting that change.
+
+[Rose] Rose objected because the dropdown disrupted the interface and
+users could easily miss the fields when setting up their first search.
+She requested visible fields until keys have been entered and allowed
+the controls to collapse once the keys are available.
+
+[ChatGPT] Live search now shows both fields directly if either service
+lacks a configured key. When both services have saved or environment
+keys, the controls start collapsed on the next visit to Live search.
+Users can expand them to edit or forget a key. The fields stay open
+while someone is entering keys. The README reflects this change.
+
+[ChatGPT] All 58 tests passed. The Edge test checked visibility with no
+saved keys, after saving one, after reloading with both saved, and after
+forgetting one. The browser test used dummy credentials.
+
+40  Merge saved search keys
+---------------------------
+Date 1 January 2027
+
+[Rose] Rose approved the changes and asked to merge the branch.
+
+[ChatGPT] The merge into main includes Windows Credential Manager support,
+the security rationale and open improvement item, and the revised field
+visibility described in entries 37 to 39. All 58 tests passed before the
+merge, including the browser checks with dummy keys.
+
 Next entry template
 -------------------
 Date and topic

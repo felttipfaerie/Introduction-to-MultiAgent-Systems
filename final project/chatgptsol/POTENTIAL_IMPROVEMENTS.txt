@@ -1,0 +1,39 @@
+MULTI-AGENT RESEARCH ASSISTANT
+Potential improvements
+======================
+
+This log tracks open issues and ideas for future work. Record the risk or
+user need, who raised it, the proposed improvement and its status. Link
+decisions to DESIGN_DECISIONS.txt. Keep credentials and private data out.
+
+01  Protect saved search keys and API quotas
+--------------------------------------------
+Date 1 January 2027
+Status Open for review
+Related decision DESIGN_DECISIONS.txt, entry 38
+
+[Rose] Rose asked to track the security risks of saving search keys locally
+for future improvement.
+
+[ChatGPT] The app uses Windows Credential Manager for Semantic Scholar and
+OpenAlex keys. Malware running under the user's Windows account could read
+the saved generic credentials. Someone using an unlocked account could run
+searches with the saved keys and consume the user's API quota.
+
+[ChatGPT] Options to evaluate
+
+- Offer a session-only choice for shared computers. Compare the reduction
+  in exposure with the risk of users returning to plain-text storage.
+- Explore reauthentication before using saved keys after inactivity. Check
+  whether it prevents casual use of an unlocked session without making
+  users re-enter keys for every query.
+- Assess whether a different storage method could limit access by other
+  processes running as the same user. An app lock alone cannot protect
+  credentials from malware that reads them directly from Windows.
+
+Test with dummy keys and simulated searches. Check the browser, key checker
+and comparison launcher for consistent behaviour. No mitigation has been
+selected or implemented for this item.
+
+Reference
+https://learn.microsoft.com/en-us/windows/win32/secauthn/kinds-of-credentials

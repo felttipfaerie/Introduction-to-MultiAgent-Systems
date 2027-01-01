@@ -4,6 +4,8 @@ Read [DESIGN_DECISIONS.txt](DESIGN_DECISIONS.txt) before planning or changing th
 
 ## Keep the record current
 
+- Track potential improvements and unresolved risks in [POTENTIAL_IMPROVEMENTS.txt](POTENTIAL_IMPROVEMENTS.txt). Update the item's status and cross-reference the design log when a decision is made. An open item is a proposal for review.
+
 - Update DESIGN_DECISIONS.txt as part of the same task as any design decision, including one made in discussion without a code change. Do this before reporting completion. If committing a change, include the log update in the same commit.
 - Cover architecture, models, data sources, search and screening rules, defaults, user controls, privacy, output formats, testing methods and changes to the report's planned visuals. Include fixes that change behaviour and reversals of earlier choices.
 - Add a dated entry using the template at the end of the log. Preserve the earlier history. Reference the previous entry when a decision changes. Record the original proposal's requirement, what changed, the stated reason if one was given, and any remaining limits or checks. Never invent a reason or infer a motive from the outcome.
