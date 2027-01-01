@@ -1186,6 +1186,59 @@ Date 1 January 2027
 summary parsing and local Llama decision in entries 30 to 33. The full
 54-test suite passed before the merge.
 
+35  Computing research question prompts
+---------------------------------------
+Date 1 January 2027
+
+[Rose] Rose questioned why the Planner mentioned age limits and whether
+researchers would benefit from reviewing actual search terms. She asked
+for a new branch, three prompt trials and a detailed report. Computing
+postgraduates are the main audience, with undergraduates and faculty also
+in scope. This follows the proposal in entry 01 and the three-question
+workflow in entry 30.
+
+[ChatGPT] The age instruction was added to protect explicit restrictions
+after the under-five example in entry 07. The specific wording was an
+implementation choice. One baseline suggestion introduced age-related
+factors into a question on SQL injection. This single observation cannot
+explain the frequency of education-related search results.
+
+[ChatGPT] Created feature/computing-prompts from main at 6079e4b. Tested
+the current prompt against A (preserve intent), B (technical aspects)
+and C (search terminology). The comparison used 12 computing topics,
+two rounds and local Llama 3.2 3B. The same application validation and
+query builder were used throughout. All 96 plans completed. Three local
+HTTP 500 errors recovered on retry. No live paper sources were called.
+
+[ChatGPT] ChatGPT reviewed all 288 suggestions for scope and checked
+question form. A passed 32 of 48 postgraduate suggestions compared with
+29 for the baseline and 30 each for B and C. Across all audiences A and
+the baseline tied at 48 of 72. A copied the original question exactly in
+two of 18 opportunities. The assessment used one reviewer with visible
+prompt identities. The title replay on 182 saved titles covered two
+topics and cannot establish live retrieval quality.
+
+[ChatGPT] Recommended A for a supervised trial because it led on the
+target postgraduate sample. Proposed preserving an existing question in
+code and previewing editable, source-specific queries. These proposals
+are open for Rose's review. No live prompt, interface, retrieval or
+ranking change was made. The report, CSV and JSON are in the local
+reports/computing-prompts folder. Verified all 288 questions against
+the rendered 20-page PDF and inspected the page layouts.
+
+36  Retain the original Planner prompt
+--------------------------------------
+Date 1 January 2027
+
+[Rose] Rose chose to keep the original prompt because the three alternatives
+in entry 35 showed no demonstrable improvement in the overall outcome. She
+asked to abandon the trial branch and save the report and decision on main.
+
+[ChatGPT] The original prompt remains in providers.py. The best alternative
+tied it at 48 of 72 suggestions passing both checks. The local main branch
+contains a copy of the report in computing-prompt-report.pdf. The trial
+branch had no unique commits and was removed.
+
 Next entry template
 -------------------
 Date and topic
