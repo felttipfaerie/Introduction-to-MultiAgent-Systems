@@ -156,16 +156,24 @@ async function run(path, details) {
   el("inputs").disabled = el("review").disabled = true;
   el("progress").hidden = false;
   const planning = path === "/plan";
-  const stage = planning ? "Preparing questions" : "Starting the approved search";
+  const reviewing = path === "/assess";
+  const stage = reviewing ? "Reviewing findings" : planning ? "Preparing questions" : "Starting the approved search";
+  el("claim-controls").disabled = el("filters").disabled = reviewing;
+  el("groups").inert = el("question-picker").inert = reviewing;
+  if (reviewing) {
+    el("progress").hidden = true;
+    el("finding-status").textContent = stage + "…";
+  }
+  el("restart").disabled = el("library").hidden = true;
   const resume = pending !== null;
   if (!resume) {
     el("log").replaceChildren();
     el("status").textContent = stage + "…";
   }
-  el("progress").querySelector("h2").focus();
+  if (!reviewing) el("progress").querySelector("h2").focus();
   try {
     if (!resume) {
-      const {id} = await request(path, {
+      const {id} = await request(path, reviewing ? details : {
         topic: el("topic").value.trim(), demo: demo(),
         scholar_key: path === "/approve" && !demo() ? el("scholar-key").value : "",
         openalex_key: path === "/approve" && !demo() ? el("openalex-key").value : "", ...details
@@ -178,6 +186,7 @@ async function run(path, details) {
         const description = typeof event === "string" ? event :
           [event.question_id, event.sender + " → " + event.receiver, event.detail].join(" · ");
         el("status").textContent = description;
+        if (reviewing) el("finding-status").textContent = description;
         node("li", description, el("log"));
       }
       pending.count = job.events.length;
@@ -202,6 +211,9 @@ async function run(path, details) {
     el("progress").querySelector("details").open = true;
   } finally {
     el("review").disabled = el("inputs").disabled = pending !== null;
+    el("claim-controls").disabled = el("filters").disabled = el("restart").disabled = pending !== null;
+    el("library").hidden = pending !== null;
+    el("groups").inert = el("question-picker").inert = pending !== null;
   }
 }
 
@@ -212,11 +224,20 @@ async function submit(path, details) {
   }
   const result = await run(path, details);
   if (!result) return;
+  if (path === "/assess") {
+    applyFindings(result);
+    return;
+  }
   if (path === "/plan") {
     reviewPlan(result);
     return;
   }
+  showReport(result);
+}
+
+function showReport(result) {
   el("setup").hidden = el("plan").hidden = true;
+  el("error").textContent = "";
   el("scholar-key").value = "";
   el("openalex-key").value = "";
   el("results").hidden = false;
@@ -228,10 +249,8 @@ function reviewPlan(questions) {
   el("questions").replaceChildren();
   questions.forEach(addQuestion);
   el("sources").hidden = demo();
-  el("add").hidden = el("demo-cutoff").hidden = el("cutoff").disabled = !demo();
-  el("ranking-note").textContent = demo()
-    ? "Papers must reach the demo cutoff."
-    : "All distinct papers with a title and abstract are ranked by similarity to the question.";
+  el("add").hidden = !demo();
+  el("ranking-note").textContent = "All distinct papers with a title and abstract are ranked by similarity to the question.";
   el("plan").hidden = false;
   el("plan").querySelector("h2").focus();
 }
@@ -257,72 +276,36 @@ el("plan").onsubmit = event => {
     approved: true,
     questions: Array.from(document.querySelectorAll(".question textarea"), f => f.value),
     sources: demo() ? [] : Array.from(document.querySelectorAll("#source-options input:checked"), input => input.value),
-    ...(demo() ? {cutoff: Number(el("cutoff").value)} : {}),
     limit: Number(el("limit").value)
   });
 };
 
-function render(report) {
-  const folder = "reports/" + report.run_id + "/";
-  el("saved").textContent = (report.demo ? "Offline sample" : "Live search") +
-    (report.demo ? " · Cutoff " + report.cutoff : " · Ranked by similarity") + " · Verified files saved in " + folder;
-  el("md").href = folder + "report.md";
-  el("json").href = folder + "report.json";
-  node("h3", report.topic, el("report"));
-  for (const q of report.questions) {
-    const section = node("article", "", el("report"));
-    node("h3", q.id + " · " + q.approved, section);
-    const count = q.ranked_ids.length;
-    const status = node("p", count + (count === 1 ? " ranked paper" : " ranked papers") +
-      (q.gap ? " · Evidence gap" : ""), section);
-    if (q.gap) status.className = "gap";
-    for (const attempt of q.attempts) {
-      node("p", "Attempt " + attempt.number + " · " + attempt.wording, section);
-      for (const call of attempt.searches) {
-        const result = call.reused_from ? "Reused attempt " + call.reused_from + " · " + call.count + " records"
-          : call.error || call.count + " records";
-        const info = node("small", call.source + " · " + result +
-          " · " + (call.elapsed_seconds ?? "—") + " s · " + call.query, section);
-        if (call.error) info.className = "gap";
-      }
+el("library").ontoggle = async () => {
+  if (!el("library").open) return;
+  const list = el("saved-runs");
+  list.replaceChildren();
+  try {
+    const {reports} = await request("/library", {});
+    if (!reports.length) node("p", "No saved reports yet.", list);
+    for (const item of reports) {
+      const button = node("button", item.topic + " · " + item.approved_at.slice(0, 10), list);
+      button.type = "button";
+      button.className = "secondary";
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          showReport(await request("/open", {run_id: item.run_id}));
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          button.disabled = false;
+        }
+      };
     }
-    for (const id of q.ranked_ids) {
-      const paper = q.records.find(r => r.id === id);
-      const card = node("div", "", section);
-      card.className = "paper";
-      const link = node("a", paper.title, card);
-      link.href = paper.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      node("small", [paper.source, paper.year || "Undated", paper.score.toFixed(4), paper.method].join(" · "), card);
-      node("p", paper.summary, card);
-      const abstract = node("details", "", card);
-      node("summary", "Original abstract", abstract);
-      node("p", paper.abstract, abstract);
-    }
-    const audit = node("details", "", section);
-    node("summary", "All retrieval records (" + q.records.length + ")", audit);
-    for (const r of q.records) {
-      const score = r.score === null ? "Unscored" : r.score.toFixed(4);
-      node("p", [r.id, r.source, score, r.decision, r.title].join(" · "), audit);
-    }
+  } catch (error) {
+    showError(error.message);
   }
-  el("progress").hidden = false;
-  el("progress").querySelector("h2").textContent = "Run log";
-  const failed = report.questions.flatMap(q => q.attempts.flatMap(a => a.searches.filter(s => s.error)));
-  const excerpts = report.questions.some(q => q.records.some(r => r.method?.includes("LLM unavailable")));
-  const warnings = [];
-  if (failed.length) {
-    const names = [...new Set(failed.map(s => s.source))].join(", ");
-    warnings.push("Search coverage was incomplete (" + names + "). Check the affected attempts below before interpreting gaps.");
-    if (failed.some(s => s.source === "Semantic Scholar" && s.error.includes("429"))) {
-      warnings.push("Semantic Scholar limited requests. Check the wait time on the affected search before retrying.");
-    }
-  }
-  if (excerpts) warnings.push("Some summaries use abstract excerpts because local Llama could not produce a summary.");
-  if (warnings.length) node("p", warnings.join(" "), el("saved").parentElement).className = "gap";
-  el("status").textContent = "Storage verified both files.";
-}
+};
 
 el("restart").onclick = () => location.reload();
 el("credential").ontoggle = () => {
@@ -346,7 +329,7 @@ request("/config").then(config => {
     box.value = name;
     label.append(" " + name);
   }
-  if (!config.questions_only || !config.local_model || !config.sources || !config.saved_keys) {
+  if (!config.questions_only || !config.local_model || !config.sources || !config.saved_keys || !config.dashboard || !config.scatter) {
     el("inputs").disabled = true;
     showError("This tab is connected to an older server. Run Start.cmd, keep its console open and use the new window or the address shown in the console.");
   }

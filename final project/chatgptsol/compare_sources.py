@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 import credentials
 import ranking
 import sources
-from agents import Retriever, identifiers
+from agents import Retriever
+from dashboard import group_records as clusters
 from providers import Providers
 from queries import comparison_query
 
@@ -167,21 +168,6 @@ def collect(scholar_key="", openalex_key=""):
             print(question["id"], "received", len(records), "records", flush=True)
     run["finished"] = datetime.now(timezone.utc).isoformat()
     return run
-
-
-def clusters(records):
-    """Match identifiers transitively even when one provider bridges two other records."""
-    groups = []
-    for row in records:
-        keys = identifiers(row)
-        matches = [group for group in groups if group["keys"] & keys]
-        merged = {"keys": keys, "records": [row]}
-        for group in matches:
-            merged["keys"].update(group["keys"])
-            merged["records"].extend(group["records"])
-            groups.remove(group)
-        groups.append(merged)
-    return [group["records"] for group in groups]
 
 
 def stats(groups, name, cutoff):

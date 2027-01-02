@@ -1334,6 +1334,210 @@ the security rationale and open improvement item, and the revised field
 visibility described in entries 37 to 39. All 58 tests passed before the
 merge, including the browser checks with dummy keys.
 
+41  Explore the full search results
+------------------------------------
+Date 2 January 2027
+
+[Rose] Rose wanted to explore different outputs because a three-paper
+target felt of little use. She wanted a dashboard to explore everything
+found, sorted by date or relevance, with clusters, consensus and balance.
+She raised Grafana as a possible open-source option.
+
+[ChatGPT] The three-paper rule stopped rephrasing and did not cap the
+list. ChatGPT proposed an in-page explorer with coverage, topic clusters
+and comparison of findings. Grafana would require a separate service.
+Plotly.js was suggested for interactive charts within the local app.
+
+[Rose] Rose requested a new branch and removed the three-paper rule
+entirely. Collect papers for every submitted question. Discard duplicates
+and records without abstracts from the paper list. Show coverage first,
+including source counts, overlap, missing abstracts, failed searches and
+rate limits. Start with saved reports to evaluate the list and coverage
+without spending API quota or waiting for new searches.
+
+[Rose] Make relevance and date sortable in both directions. Let users
+view graphs by question or across all questions. Group papers by topic,
+method or research problem and let users select a cluster to see its
+papers and shared terms. For a chosen claim, show supporting, challenging,
+mixed and insufficient evidence. Use a scatter plot or similar chart to
+show direction and strength of findings for consensus and balance.
+Rose dropped the heatmap. Plotly.js is acceptable if charts are visible
+in the page without downloads or extra software and allow interaction
+such as zooming and opening a paper.
+
+[ChatGPT] Created feature/research-dashboard. This decision replaces
+the three-paper stopping and gap rules in entries 02 and 30. The
+questions and the number of papers are separate decisions. The following
+entry records implementation choices and testing.
+
+42  Research dashboard implementation
+--------------------------------------
+Date 2 January 2027
+
+[ChatGPT] Implemented entry 41. The Planner searches each selected
+source once for each approved question, subject to the existing service
+retry rules and the user-selected record limit of 1 to 100. The default
+is ten. No paper count triggers another search, a rephrase or a gap
+label. The live workflow still asks for three questions. The demo retains
+its fixed sample but drops the similarity cutoff so every usable paper
+can be explored. The separate comparison retains its own scoring rules.
+
+[ChatGPT] The Processor groups matching records across the run by DOI,
+arXiv ID, PubMed ID, URL or normalised title, including linked matches.
+It uses the first usable copy for one summary and retains question scores
+and source provenance. A missing abstract, missing title, restricted
+record or invalid link excludes that copy from the list. Raw records
+remain in JSON for coverage audits. Markdown lists each paper once.
+Coverage distinguishes returned records, distinct papers, exclusive and
+shared finds, duplicates, missing abstracts, failures and rate limits,
+including recovered retries.
+
+[ChatGPT] Open a saved report builds the dashboard from local records
+without a new search or rewriting earlier files. Older reports may contain
+multiple attempts, unavailable scores or only a publication year. The
+dashboard includes usable historical records regardless of old cutoffs.
+New searches request publication dates when available. Unknown dates and
+scores sort last. All questions uses the highest score for each paper.
+An individual question uses its own score. The selection applies to the
+list, clusters and chart. The coverage summary describes the whole run.
+
+[ChatGPT] Clusters use shared title and abstract vocabulary, weighted
+with TF-IDF and average linkage at a cosine distance threshold of 0.72.
+The list includes papers outside these groups. The threshold is a
+prototype choice. Shared terms can suggest methods, topics or problems.
+They do not establish that papers reach the same conclusion.
+
+[ChatGPT] The chart uses local HTML, CSS and JavaScript for zoom and
+paper selection without an extra service or chart library. It groups
+directional findings by strength and orders points by relevance. Mixed,
+insufficient and awaiting review have separate counts and list filters.
+The researcher can label papers manually or ask local Llama to review
+the visible papers against one claim. Llama selects a numbered sentence
+from the first 5,500 characters of an abstract. The app displays the
+original sentence. Strength describes wording, not effect size. Invalid
+responses remain awaiting review. Labels are editable and last for the
+current view. These counts describe the selected papers only.
+
+[ChatGPT] All 64 tests passed, including offline scoring, saved reports,
+coverage, sort order, clusters, zoom, point selection and review controls.
+Replayed 16 saved reports. The deep learning run had 109 records, 92
+distinct papers, 13 duplicates, four missing abstracts and five papers
+found by multiple sources. Checked Edge at 390, 768 and 1280 pixels.
+No new paper API calls were made. Live publication-date retrieval remains
+unverified. In a separate local Llama check on four saved abstracts,
+three labels were returned and one remained awaiting review. A synthetic
+example showed that the model can select a setup sentence instead of a
+result. This limitation is tracked in improvement item 02.
+
+43  Simplify coverage and paper exploration
+------------------------------------------
+Date 2 January 2027
+
+[Rose] Rose asked for the coverage columns Source, Records, Cleaned,
+Unique to Source, Missing Abstract, Failed and Rate limited. Cleaned
+replaces Papers in the third column. Unique to Source replaces Only
+here. Missing Abstract replaces No abstract.
+
+[Rose] Rose removed the cluster dropdown because it duplicated the
+keyword controls and confused users. She requested a full-width,
+expandable research question with no repeated question text below it,
+a claim dropdown with suggestions and a Choose your own option, and
+the sort control directly above the paper list.
+
+[Rose] Rose removed chart zoom and manual overrides of the finding
+direction. She judged that manual overrides added little value because
+the model does not learn or improve from those corrections. This
+supersedes the zoom and editable labels in entries 41 and 42.
+
+[ChatGPT] Updated the dashboard and new Markdown reports. The question
+picker wraps the complete text. Selecting a keyword group again clears
+it. The claim dropdown offers up to three sentences from the matching
+abstracts, favouring comparisons and outcomes. This local heuristic
+avoids extra model calls and works with saved reports. Suggestions are
+starting points and may need context. Choose your own opens a text field.
+Llama supplies the read-only labels. Chart points still open papers.
+Item 02 in POTENTIAL_IMPROVEMENTS.txt records the remaining validation
+issue.
+
+[ChatGPT] All 64 tests passed. Edge checks covered long questions,
+keyword toggles, suggested and custom claims, read-only findings,
+four sort orders and opening a paper from the chart. The automated
+claim tests used simulated labels. Reopened a saved deep-learning
+report at 390, 768 and 1280 pixels without new paper API calls.
+
+44  Continuous findings, duplicate counts and citations
+--------------------------------------------------------
+Date 2 January 2027
+
+[Rose] Rose wanted a free scatter plot because four columns made findings
+look too black and white. She asked to replace Multiple sources with
+Duplicates, clarify whether the totals count papers or repeat finds,
+and explain the cleaning method and other totals on hover. She also
+requested citation counts and filters for the most and least cited.
+
+[ChatGPT] Replaced the four fixed positions in entries 41 to 43 with
+a continuous horizontal scale. Llama supplies a signed integer from
+-100 to +100 for the direction and strength of the reported finding.
+Zero means mixed or balanced results. Vertical position uses the paper's
+relevance within the plotted range. Papers without scores sit at the
+bottom. Insufficient evidence and unreviewed papers remain in the list.
+The score is an estimate based on abstract wording. It is not a measured
+effect size or a probability. Points open papers and retain the evidence
+sentence checks from entry 42.
+
+[ChatGPT] Duplicates counts distinct papers with two or more usable
+records across any question or source. Extra copies counts usable records
+after the first. The JSON duplicates field retains its original meaning
+of extra copies. The new duplicated_papers field counts repeated papers.
+The shared field still records cross-source overlap. Hover, focus or tap
+the totals to see the definitions and examples. Cleaned describes the
+matching identifiers and exclusion rules. Earlier reports are rebuilt
+in memory when needed.
+
+[ChatGPT] Semantic Scholar citationCount and OpenAlex cited_by_count
+are requested in existing searches. No supplementary lookup is needed.
+The dashboard and Markdown show counts by source. Sorting and filtering
+use the largest available count to avoid adding overlapping citations.
+Most and least cited include all ties in the selected question and
+keyword group. A reported zero counts. Missing counts sort last and
+are excluded from the filters. Older reports and arXiv-only records
+can lack counts.
+
+[ChatGPT] All 66 tests passed. Checked one paper found 30 times and
+30 papers found twice each, source counts, zero, ties, unknown counts,
+hover, focus and scatter interaction. The saved deep-learning report
+showed seven duplicated papers and 13 extra copies. Edge checks covered
+390, 768 and 1280 pixels. Citation responses were simulated. No live
+paper searches were made. Four saved abstracts produced three distinct
+horizontal positions in a local Llama check. Llama can repeat scores
+and misclassify mixed evidence, as seen in a synthetic example. Item 02
+tracks the need for independent validation.
+
+45  Why Rose chose a graphical overview
+----------------------------------------
+Date 2 January 2027
+
+[Rose] Rose approved the dashboard and asked to commit, push and merge
+feature/research-dashboard into main. She found the three-paper target
+of limited use for exploring a literature search. She wanted to see
+everything found, sort and group papers, and compare the direction of
+findings across one question or all questions. The graphical overview
+lets a researcher see where findings agree or differ, then open the
+papers behind those patterns.
+
+[ChatGPT] The original proposal in entry 02 used three papers as the
+point at which the Planner stopped trying alternative search wording.
+It could already return more than three papers. Entries 41 to 44 replace
+that target with one search per approved question and selected source,
+subject to the record limit and service retries. The dashboard presents
+all distinct usable papers from those searches. The three research
+questions remain a separate planning choice.
+
+[ChatGPT] The approved branch includes source coverage, duplicate counts,
+keyword clusters, citation filters and a continuous findings chart.
+All 66 tests passed before the merge. Citation responses were simulated.
+The need to validate model judgements remains open in improvement item 02.
+
 Next entry template
 -------------------
 Date and topic

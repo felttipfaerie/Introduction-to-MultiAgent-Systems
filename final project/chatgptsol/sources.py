@@ -197,6 +197,7 @@ def arxiv(query, limit):
             "abstract": entry.findtext("a:summary", "", ns),
             "authors": [a.text for a in entry.findall("a:author/a:name", ns)],
             "year": entry.findtext("a:published", "", ns)[:4],
+            "date": entry.findtext("a:published", "", ns)[:10],
             "doi": entry.findtext("ar:doi", "", ns),
             "arxiv": link.split("/abs/")[-1], "url": link,
             "fields": [c.get("term") for c in entry.findall("a:category", ns)],
@@ -209,7 +210,7 @@ def scholar(query, limit, key=""):
     params = urlencode({
         "query": query, "openAccessPdf": "",
         **({} if grouped else {"limit": limit}),
-        "fields": "title,abstract,authors,year,externalIds,url,fieldsOfStudy,isOpenAccess",
+        "fields": "title,abstract,authors,year,publicationDate,citationCount,externalIds,url,fieldsOfStudy,isOpenAccess",
     })
     endpoint = "search/bulk" if grouped else "search"
     url = "https://api.semanticscholar.org/graph/v1/paper/" + endpoint + "?" + params
@@ -222,7 +223,8 @@ def scholar(query, limit, key=""):
             "title": paper.get("title"), "abstract": paper.get("abstract"),
             "authors": [a.get("name") for a in paper.get("authors") or []],
             "pmid": ids.get("PubMed"),
-            "year": paper.get("year"), "doi": ids.get("DOI"), "arxiv": ids.get("ArXiv"),
+            "year": paper.get("year"), "date": paper.get("publicationDate"),
+            "citations": paper.get("citationCount"), "doi": ids.get("DOI"), "arxiv": ids.get("ArXiv"),
             "url": paper.get("url"), "fields": paper.get("fieldsOfStudy") or [],
             "open_access": paper.get("isOpenAccess"),
         })
@@ -238,7 +240,7 @@ def unpack_abstract(index):
 def openalex(query, limit, key=""):
     params = {
         "search.title_and_abstract": query, "filter": "is_oa:true", "per_page": limit,
-        "select": "id,title,abstract_inverted_index,doi,open_access,authorships,publication_year,ids",
+        "select": "id,title,abstract_inverted_index,doi,open_access,authorships,publication_year,publication_date,cited_by_count,ids",
     }
     if key:
         params["api_key"] = key
@@ -250,7 +252,8 @@ def openalex(query, limit, key=""):
         rows.append({
             "title": work.get("title"), "abstract": unpack_abstract(work.get("abstract_inverted_index")),
             "authors": [a["author"]["display_name"] for a in work.get("authorships") or []],
-            "year": work.get("publication_year"), "doi": doi,
+            "year": work.get("publication_year"), "date": work.get("publication_date"),
+            "citations": work.get("cited_by_count"), "doi": doi,
             "pmid": str(ids.get("pmid") or "").rstrip("/").split("/")[-1],
             "url": work["id"], "open_access": (work.get("open_access") or {}).get("is_oa"),
         })

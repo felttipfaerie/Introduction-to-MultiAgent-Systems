@@ -1,7 +1,6 @@
 """Local-only HTTP interface. The approved plan is frozen before launching a worker."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import math
 import secrets
 import socket
 import threading
@@ -11,6 +10,8 @@ from pathlib import Path
 from urllib.request import urlopen
 
 import credentials
+import dashboard
+import sources
 from agents import Plan, Planner
 from providers import LOCAL_MODEL, Providers, ROOT, TOPIC
 
@@ -23,14 +24,11 @@ lock = threading.Lock()
 def approved(data):
     topic = data["topic"].strip()
     questions = tuple(q.strip() for q in data["questions"])
-    cutoff = float(data["cutoff"]) if data["demo"] else None
     limit = int(data["limit"])
     if not topic or len(topic) > 500 or not questions or any(not q or len(q) > 600 for q in questions):
         raise ValueError("Provide a topic and at least one complete question.")
     if not data["demo"] and len(questions) != 3:
         raise ValueError("Approve three research questions.")
-    if cutoff is not None and (not math.isfinite(cutoff) or not -1 <= cutoff <= 1):
-        raise ValueError("Check the demo cutoff.")
     if limit != data["limit"] or not 1 <= limit <= 100:
         raise ValueError("Check the per-source limit.")
     if data["demo"] and topic != TOPIC:
@@ -40,12 +38,34 @@ def approved(data):
         not selected or len(selected) != len(set(selected)) or not set(selected) <= set(Providers.live_sources)
     ):
         raise ValueError("Choose at least one available search source.")
-    return Plan(topic, questions, cutoff, limit, data["demo"], selected)
+    return Plan(topic, questions, limit, data["demo"], selected)
+
+
+def assess(job, data):
+    report = dashboard.open_report(OUTPUT, data["run_id"])
+    rows = {r["id"]: r for q in report["questions"] for r in q["records"]}
+    valid = {p["id"] for p in report["dashboard"]["papers"]}
+    ids = list(dict.fromkeys(data["ids"]))
+    if not ids or not set(ids) <= valid:
+        raise ValueError("Choose papers from this report.")
+    model = Providers(False, selected=())
+    findings = {}
+    for index, pid in enumerate(ids, 1):
+        job["events"].append(f"Reviewing abstract {index} of {len(ids)}")
+        try:
+            findings[pid] = model.finding(data["claim"], rows[pid], job["events"].append)
+        except sources.InvalidReply as error:
+            findings[pid] = {"error": str(error)}
+        except RuntimeError as error:
+            return {"findings": findings, "error": str(error)}
+    return {"findings": findings}
 
 
 def worker(job, data):
     try:
-        if data["action"] == "plan":
+        if data["action"] == "assess":
+            result = assess(job, data)
+        elif data["action"] == "plan":
             providers = Providers(data["demo"], selected=())
             result = providers.plan(data["topic"], job["events"].append)
         else:
@@ -87,13 +107,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(page.encode(), "text/html")
         if self.path == "/favicon.ico":
             return self.send(b"", status=204)
-        if self.path in ("/app.js", "/style.css"):
+        if self.path in ("/app.js", "/dashboard.js", "/style.css"):
             mime = "text/javascript" if self.path.endswith(".js") else "text/css"
             return self.send((ROOT / self.path[1:]).read_bytes(), mime)
         if self.path == "/config":
             return self.send({"topic": TOPIC, "app": "chatgptsol", "scholar_key_supported": True,
                               "questions_only": True, "local_model": LOCAL_MODEL,
-                              "saved_keys": True, "sources": list(Providers.live_sources)})
+                              "saved_keys": True, "dashboard": True, "scatter": True, "sources": list(Providers.live_sources)})
         parts = self.path.split("/")
         allowed = {"report.md": "text/plain", "report.json": "application/json"}
         if len(parts) == 4 and parts[1] == "reports" and parts[3] in allowed:
@@ -112,6 +132,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length < 65536:
                 raise ValueError()
             data = json.loads(self.rfile.read(length))
+            if self.path == "/library":
+                return self.send({"reports": dashboard.library(OUTPUT)})
+            if self.path == "/open":
+                return self.send(dashboard.open_report(OUTPUT, data["run_id"]))
             if self.path == "/keys":
                 return self.manage_keys(data)
             if self.path == "/status":
@@ -119,9 +143,12 @@ class Handler(BaseHTTPRequestHandler):
                 if job is None:
                     return self.send({"error": "This run is unavailable in the current session. Reload the page and start a new plan."}, status=404)
                 return self.send(job.copy())
-            if self.path not in ("/plan", "/approve"):
+            if self.path not in ("/plan", "/approve", "/assess"):
                 return self.send_error(404)
-            if not isinstance(data["demo"], bool) or not data["topic"].strip():
+            if self.path == "/assess":
+                if not isinstance(data["ids"], list) or not 1 <= len(data["claim"].strip()) <= 600:
+                    raise ValueError("Enter a claim of up to 600 characters and select papers.")
+            elif not isinstance(data["demo"], bool) or not data["topic"].strip():
                 raise ValueError()
             data["action"] = self.path[1:]
             if self.path == "/approve":
@@ -197,7 +224,8 @@ def main():
             config = {}
         if isinstance(config, dict) and config.get("app") == "chatgptsol":
             if (config.get("questions_only") is True and config.get("local_model") == LOCAL_MODEL
-                    and config.get("saved_keys") is True
+                    and config.get("saved_keys") is True and config.get("dashboard") is True
+                    and config.get("scatter") is True
                     and config.get("sources") == list(Providers.live_sources)):
                 open_window(url)
                 return

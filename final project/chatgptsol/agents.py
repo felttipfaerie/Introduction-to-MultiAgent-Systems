@@ -2,12 +2,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import re
 from time import perf_counter
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import ranking
+from dashboard import catalogue, exclusion, group_records
 from queries import question_query
 from sources import RateLimited
 from storage import Storage
@@ -17,7 +16,6 @@ from storage import Storage
 class Plan:
     topic: str
     questions: tuple
-    cutoff: float | None
     limit: int
     demo: bool
     sources: tuple = ()
@@ -40,20 +38,6 @@ class Retriever:
             def inform(message):
                 call["notices"].append(message)
                 log("Retriever", "inform", f"{name} · {message}")
-
-            # A rephrased question can still produce the same provider query.
-            # Reuse its successful result, including an empty page, only within this question.
-            for previous in question.get("attempts", []) if name != "arXiv sample" else ():
-                if previous is attempt:
-                    break
-                for earlier in previous["searches"]:
-                    if (earlier["source"] == name and earlier["query"] == call["query"]
-                            and earlier["status"] == "ok"):
-                        number = previous["number"]
-                        call.update(status="reused", reused_from=number, count=earlier["count"],
-                                    elapsed_seconds=0)
-                        inform(f"Reused attempt {number} ({earlier['count']} records). No new request.")
-                        return []
 
             started = perf_counter()
             try:
@@ -81,79 +65,44 @@ class Retriever:
                 row.update(source=call["source"], question_id=question["id"], attempt=attempt["number"])
                 question["records"].append(row)
 
-def identifiers(row):
-    title = re.sub(r"\W+", "", (row.get("title") or "").casefold())
-    keys = {"url:" + row["url"]}
-    if title:
-        keys.add("title:" + title)
-    doi = (row.get("doi") or "").lower().strip().removeprefix("https://doi.org/")
-    if doi:
-        keys.add("doi:" + doi)
-    if row.get("pmid"):
-        keys.add("pmid:" + str(row["pmid"]))
-    arxiv_id = row.get("arxiv")
-    if not arxiv_id and doi.startswith("10.48550/arxiv."):
-        arxiv_id = doi.removeprefix("10.48550/arxiv.")
-    if arxiv_id:
-        keys.add("arxiv:" + re.sub(r"v\d+$", "", arxiv_id.lower()))
-    return keys
-
 
 class Processor:
     def __init__(self, providers):
         self.providers = providers
 
-    def rank(self, question, cutoff, log):
-        seen = {}
-        candidates = []
+    def rank(self, question, log):
         for number, row in enumerate(question["records"], 1):
             row["id"] = f'{question["id"]}-P{number}'
             row["title"] = " ".join((row.get("title") or "").split())
             row["abstract"] = " ".join((row.get("abstract") or "").split())
-            row.setdefault("score", None)
-            url = urlsplit(row.get("url") or "")
-            if url.scheme != "https" or url.hostname not in (
-                "arxiv.org", "www.semanticscholar.org", "semanticscholar.org",
-                "openalex.org"
-            ):
-                row["decision"] = "Invalid source link"
-            elif row.get("open_access") is False:
-                row["decision"] = "Access restricted"
-            elif not row["title"] or not row["abstract"]:
-                row["decision"] = "Missing title or abstract"
-            else:
-                keys = identifiers(row)
-                original = next((seen[k] for k in sorted(keys) if k in seen), None)
-                if original:
-                    row.update(decision="Duplicate", duplicate_of=original["id"], score=original["score"])
-                    continue
-                for key in keys:
-                    seen[key] = row
-                candidates.append(row)
+            row["score"] = None
+            row["decision"] = exclusion(row) or "Included"
 
-        # The approved question and earlier records are unchanged on a rephrase.
-        fresh = [row for row in candidates if row["score"] is None]
-        if fresh:
-            scores = ranking.rank(question["approved"], fresh)
-            for row, score in zip(fresh, scores, strict=True):
-                row["score"] = score
-        for row in fresh:
-            row["decision"] = "Included" if cutoff is None or row["score"] >= cutoff else "Below cutoff"
-            log("Processor", "tell", f'{row["id"]} · {row["decision"]} · {row["score"]:.3f}')
+        candidates = []
+        for group in group_records(question["records"]):
+            valid = [row for row in group if row["decision"] == "Included"]
+            if not valid:
+                continue
+            candidates.append(valid[0])
+            for duplicate in valid[1:]:
+                duplicate.update(decision="Duplicate", duplicate_of=valid[0]["id"])
+
+        scores = ranking.rank(question["approved"], candidates)
+        for row, score in zip(candidates, scores, strict=True):
+            row["score"] = score
+            log("Processor", "tell", f'{row["id"]} · {score:.3f}')
         originals = {row["id"]: row for row in candidates}
         for row in question["records"]:
             if row.get("duplicate_of"):
                 row["score"] = originals[row["duplicate_of"]]["score"]
-        papers = sorted((r for r in candidates if r["decision"] == "Included"),
-                        key=lambda r: r["score"], reverse=True)
+        papers = sorted(candidates, key=lambda row: row["score"], reverse=True)
         log("Processor", "tell", f"{len(papers)} distinct papers ranked")
         return papers
 
-    def summarize(self, papers, question, log):
-        for paper in papers:
-            log("Processor", "request", "Summarising " + paper["title"])
-            paper["summary"], paper["method"] = self.providers.summarize(
-                paper, lambda msg: log("Processor", "inform", msg), question=question)
+    def summarize(self, paper, question, log):
+        log("Processor", "request", "Summarising " + paper["title"])
+        paper["summary"], paper["method"] = self.providers.summarize(
+            paper, lambda msg: log("Processor", "inform", msg), question=question)
 
 
 class Planner:
@@ -168,9 +117,8 @@ class Planner:
             raise ValueError("Approve a plan first.")
         if plan.sources:
             self.providers.sources = {name: self.providers.sources[name] for name in plan.sources}
-        cutoff = plan.cutoff if plan.demo else None
         report = {"sources": list(self.providers.sources), "run_id": uuid4().hex[:12], "approved_at": datetime.now(timezone.utc).isoformat(),
-                  "topic": plan.topic, "demo": plan.demo, "cutoff": cutoff, "limit": plan.limit,
+                  "topic": plan.topic, "demo": plan.demo, "cutoff": None, "limit": plan.limit,
                   "ranking": "all-MiniLM-L6-v2 · cosine similarity · approved question vs title and abstract",
                   "questions": [], "messages": []}
         for index, wording in enumerate(plan.questions, 1):
@@ -185,29 +133,20 @@ class Planner:
             question = {"id": qid, "approved": wording, "attempts": [], "records": []}
             report["questions"].append(question)
             log("Planner", "request", "Approved · " + wording, "Retriever")
-            for number in range(1, 4):
-                if number > 1:
-                    try:
-                        wording = self.providers.rephrase(question["approved"],
-                            [a["wording"] for a in question["attempts"]],
-                            lambda msg: log("Planner", "inform", msg))
-                    except RuntimeError as error:
-                        log("Planner", "failure", str(error))
-                        break
-                    log("Planner", "request", "Rephrased · " + wording, "Retriever")
-                attempt = {"number": number, "wording": wording, "searches": []}
-                question["attempts"].append(attempt)
-                self.retriever.search(question, attempt, plan.limit, log)
-                log("Retriever", "tell", "Records ready for ranking", "Processor")
-                papers = self.processor.rank(question, cutoff, log)
-                attempt["included_total"] = len(papers)
-                if len(papers) >= 3:
-                    break
-            question["gap"] = len(papers) < 3
-            if question["gap"]:
-                log("Planner", "inform", "Evidence gap in this search")
+            attempt = {"number": 1, "wording": wording, "searches": []}
+            question["attempts"].append(attempt)
+            self.retriever.search(question, attempt, plan.limit, log)
+            log("Retriever", "tell", "Records ready for ranking", "Processor")
+            papers = self.processor.rank(question, log)
+            attempt["included_total"] = len(papers)
             question["ranked_ids"] = [p["id"] for p in papers]
-            self.processor.summarize(papers, question["approved"], log)
-            log("Planner", "request", "Prepare verified report", "Storage")
+        report["dashboard"] = catalogue(report)
+        rows = {r["id"]: r for q in report["questions"] for r in q["records"]}
+        wording_by_id = {q["id"]: q["approved"] for q in report["questions"]}
+        for paper in report["dashboard"]["papers"]:
+            row = rows[paper["id"]]
+            qid = row["question_id"]
+            self.processor.summarize(row, wording_by_id[qid], log)
+        log("Planner", "request", "Prepare verified report", "Storage")
         self.storage.save(report)
         return report

@@ -86,7 +86,6 @@ def test_key_controls_and_reuse(tmp_path, monkeypatch):
     monkeypatch.setattr(credentials, "forget", lambda service: store.pop(service, None))
     monkeypatch.setattr(app, "OUTPUT", tmp_path)
     monkeypatch.setattr(Providers, "plan", lambda self, topic, log: QUESTIONS)
-    monkeypatch.setattr(Providers, "rephrase", lambda self, question, previous, log: question)
 
     def search(self, source, query, limit, log):
         sent.append((source, self.scholar_key, self.openalex_key))
@@ -158,21 +157,24 @@ def test_approval(tmp_path):
 
 
 def test_demo(tmp_path):
-    plan = Plan(TOPIC, tuple(QUESTIONS), .4, 10, True)
+    plan = Plan(TOPIC, tuple(QUESTIONS), 10, True)
     report = Planner(Providers(True), tmp_path).run(plan)
     folder = tmp_path / report["run_id"]
     assert json.loads((folder / "report.json").read_text(encoding="utf-8")) == report
     md = (folder / "report.md").read_text(encoding="utf-8")
-    assert [len(q["attempts"]) for q in report["questions"]] == [1, 1, 3]
-    assert report["questions"][-1]["gap"]
-    assert "Evidence gap" in md
+    assert [len(q["attempts"]) for q in report["questions"]] == [1, 1, 1]
+    assert len(report["dashboard"]["papers"]) == 10
+    assert report["dashboard"]["duplicates"] == 20
+    assert report["dashboard"]["duplicated_papers"] == 10
+    assert md.count("### [") == 10 and "Search coverage" in md
+    assert sum("summary" in row for q in report["questions"] for row in q["records"]) == 10
     for q in report["questions"]:
         scores = {}
         for record in q["records"]:
             assert record["question_id"] == q["id"]
             assert record["score"] is not None
             if record["id"] in q["ranked_ids"]:
-                assert record["summary"] and record["url"] in md
+                assert record["url"] in md
                 scores[record["id"]] = record["score"]
         assert len(scores) == len(q["ranked_ids"])
         assert [scores[pid] for pid in q["ranked_ids"]] == sorted(scores.values(), reverse=True)
@@ -191,7 +193,6 @@ def test_two_sources_and_duplicates(monkeypatch, tmp_path):
                  "abstract": "Test", "year": 2017}]
 
     monkeypatch.setattr(p, "search", search)
-    monkeypatch.setattr(p, "rephrase", lambda q, prev, log: "New query " + str(len(prev)))
     monkeypatch.setattr(p, "summarize", lambda paper, log, *, question: ("Excerpt", "Test"))
     ranked = []
 
@@ -200,11 +201,12 @@ def test_two_sources_and_duplicates(monkeypatch, tmp_path):
         return [.8] * len(rows)
 
     monkeypatch.setattr(ranking, "rank", rank)
-    report = Planner(p, tmp_path).run(Plan(TOPIC, ("Attention?",), None, 5, False))
+    report = Planner(p, tmp_path).run(Plan(TOPIC, ("Attention?",), 5, False))
     assert len(ranked) == 1
     q = report["questions"][0]
-    assert sorted(calls) == ["Semantic Scholar"] * 3 + ["arXiv"] * 3
-    assert len(q["ranked_ids"]) == 1 and q["gap"]
+    assert sorted(calls) == ["Semantic Scholar", "arXiv"]
+    assert len(q["ranked_ids"]) == 1
+    assert report["dashboard"]["shared"] == 1
     assert all(r["decision"] == "Duplicate" for r in q["records"][1:])
 
 
@@ -214,7 +216,7 @@ def test_local_server_rejects_duplicate_listener():
             app.LocalServer(server.server_address, app.Handler)
 
 
-def test_stop_after_three_eligible_papers(tmp_path, monkeypatch):
+def test_one_search_per_source_and_question(tmp_path, monkeypatch):
     provider = Providers(False)
     calls = []
     summaries = []
@@ -231,9 +233,8 @@ def test_stop_after_three_eligible_papers(tmp_path, monkeypatch):
 
     provider.search = search
     provider.summarize = summarize
-    provider.rephrase = lambda *args: pytest.fail("A qualifying result should not trigger another search.")
     monkeypatch.setattr(ranking, "rank", lambda question, rows: [.8] * len(rows))
-    report = Planner(provider, tmp_path).run(Plan(SLEEP, (SLEEP,), None, 10, False))
+    report = Planner(provider, tmp_path).run(Plan(SLEEP, (SLEEP,), 10, False))
     assert sorted(calls) == sorted(provider.sources)
     assert len(report["questions"][0]["attempts"]) == 1
     assert len(summaries) == 3
@@ -243,7 +244,7 @@ def test_source_selection_and_duration(tmp_path, monkeypatch):
     from agents import Retriever
     data = {"topic": "Learning", "questions": QUESTIONS, "demo": False, "limit": 10,
             "sources": ["arXiv", "OpenAlex"]}
-    assert app.approved(data).cutoff is None
+    assert app.approved(data).limit == 10
     with pytest.raises(ValueError, match="three research questions"):
         app.approved({**data, "questions": ["Learning?"]})
     assert app.approved(data).sources == ("arXiv", "OpenAlex")
@@ -261,7 +262,7 @@ def test_source_selection_and_duration(tmp_path, monkeypatch):
 
 
 def test_openalex_metadata(monkeypatch):
-    payload = {"results": [{"id": "https://openalex.org/W123", "title": "Learning",
+    payload = {"results": [{"id": "https://openalex.org/W123", "title": "Learning", "cited_by_count": 0,
                             "abstract_inverted_index": {"a": [0, 2], "b": [1]},
                             "doi": "https://doi.org/10.1/test", "ids": {"pmid": "https://pubmed.ncbi.nlm.nih.gov/42/"},
                             "open_access": {"is_oa": True}}]}
@@ -269,6 +270,7 @@ def test_openalex_metadata(monkeypatch):
     from sources import openalex
     row = openalex("learning", 1)[0]
     assert row["abstract"] == "a b a" and row["doi"] == "10.1/test" and row["pmid"] == "42"
+    assert row["citations"] == 0
 
 
 def test_keyed_comparison(monkeypatch, capsys):
@@ -357,10 +359,11 @@ def test_source_overlap():
 
 
 def test_scholar_metadata(monkeypatch):
-    payload = {"data": [{"externalIds": {"ArXiv": "1706.03762"}, "title": "Attention",
+    payload = {"data": [{"externalIds": {"ArXiv": "1706.03762"}, "title": "Attention", "citationCount": 17,
                          "isOpenAccess": True, "url": "https://www.semanticscholar.org/paper/abc"}]}
     monkeypatch.setattr("sources.request", lambda url, **kwargs: json.dumps(payload).encode())
-    assert scholar("attention", 3)[0]["arxiv"] == "1706.03762"
+    row = scholar("attention", 3)[0]
+    assert row["arxiv"] == "1706.03762" and row["citations"] == 17
 
 
 def test_shared_scholar_request_spacing(monkeypatch, tmp_path):
@@ -517,9 +520,8 @@ def test_scholar_rate_limit(monkeypatch, header, delays):
     assert "429" in attempts[1]["searches"][1]["error"]
 
 
-def test_identical_screen_time_queries_reuse_success(monkeypatch, tmp_path):
+def test_empty_search_does_not_expand_or_repeat(monkeypatch, tmp_path):
     provider = Providers(False, scholar_key="dummy-key")
-    monkeypatch.setattr(provider, "rephrase", lambda *args: "School readiness?")
     requests = []
 
     def fetch(url, headers):
@@ -527,15 +529,14 @@ def test_identical_screen_time_queries_reuse_success(monkeypatch, tmp_path):
         return b'{"data":[]}'
 
     monkeypatch.setattr("sources.request", fetch)
-    plan = Plan("Screen time", ("School readiness?",), None, 10, False, ("Semantic Scholar",))
+    plan = Plan("Screen time", ("School readiness?",), 10, False, ("Semantic Scholar",))
     report = Planner(provider, tmp_path).run(plan)
-    searches = [a["searches"][0] for a in report["questions"][0]["attempts"]]
     assert len(requests) == 1
-    assert [s["status"] for s in searches] == ["ok", "reused", "reused"]
-    assert all(s["reused_from"] == 1 for s in searches[1:])
+    assert len(report["questions"][0]["attempts"]) == 1
+    assert not report["dashboard"]["papers"]
     assert "dummy-key" not in json.dumps(report)
     md = (tmp_path / report["run_id"] / "report.md").read_text(encoding="utf-8")
-    assert md.count("Reused attempt 1") == 2
+    assert "0 cleaned" in md
 
 
 def test_repeated_limit_pauses_checker_and_new_runs(monkeypatch, capsys):
@@ -570,9 +571,9 @@ def test_repeated_limit_pauses_checker_and_new_runs(monkeypatch, capsys):
     assert calls == [1000, 1018, 1078]
 
 
-def test_local_planning_rephrasing_and_summary(monkeypatch):
+def test_local_planning_and_summary(monkeypatch):
     calls = []
-    replies = iter([{"questions": QUESTIONS}, {"questions": ["New wording?"]}, {"summary": "A concise summary."}])
+    replies = iter([{"questions": QUESTIONS}, {"summary": "A concise summary."}])
 
     def request(url, payload, **kwargs):
         assert url == "http://127.0.0.1:11434/api/chat"
@@ -583,11 +584,10 @@ def test_local_planning_rephrasing_and_summary(monkeypatch):
     monkeypatch.setattr(sources, "request", request)
     provider = Providers(False, scholar_key="scholar-secret", openalex_key="openalex-secret")
     assert provider.plan(TOPIC, print) == QUESTIONS
-    assert provider.rephrase(QUESTIONS[0], [QUESTIONS[0]], print) == "New wording?"
     result = provider.summarize({"title": "Sample", "abstract": "Abstract."}, print, question=QUESTIONS[0])
     assert result == ("A concise summary.", LOCAL_MODEL)
     assert calls[-1]["question"] == QUESTIONS[0]
-    assert len(calls) == 3 and "secret" not in json.dumps(calls)
+    assert len(calls) == 2 and "secret" not in json.dumps(calls)
 
 
 def test_unavailable_ollama(monkeypatch):
@@ -709,17 +709,98 @@ def test_live_ranks_every_paper_without_screening(monkeypatch, tmp_path):
         {"url": f"https://arxiv.org/abs/{i}", "title": f"Paper {i}", "abstract": text}
         for i, text in enumerate(papers)]
     provider.summarize = lambda paper, log, *, question: (paper["abstract"], "Test")
-    provider.rephrase = lambda *args: pytest.fail("Three distinct papers should stop retrieval.")
     monkeypatch.setattr(ranking, "rank", lambda question, rows: [.12, .7, -.1])
-    plan = Plan(SLEEP, (SLEEP,), .4, 10, False, ("arXiv",))
+    plan = Plan(SLEEP, (SLEEP,), 10, False, ("arXiv",))
     report = Planner(provider, tmp_path).run(plan)
     q = report["questions"][0]
     assert report["cutoff"] is None and "criteria" not in q
     assert q["ranked_ids"] == ["Q1-P2", "Q1-P1", "Q1-P3"]
-    assert not q["gap"] and len(q["attempts"]) == 1
+    assert len(q["attempts"]) == 1
     assert all(r["decision"] == "Included" and "checks" not in r for r in q["records"])
     md = (tmp_path / report["run_id"] / "report.md").read_text(encoding="utf-8")
     assert "Needs review" not in md and "Required criteria" not in md
+
+
+@pytest.mark.parametrize("reply, direction, position", [
+    (["+84", "2"], "support", 84),
+    (["-31", "1"], "challenge", -31),
+    (["0", "2"], "mixed", 0),
+    (["insufficient", "0"], "insufficient", None),
+])
+def test_claim_evidence(monkeypatch, reply, direction, position):
+    def request(url, data, **kwargs):
+        assert url == "http://127.0.0.1:11434/api/chat"
+        content = json.dumps({"finding": reply})
+        return json.dumps({"message": {"content": content}}).encode()
+
+    monkeypatch.setattr(sources, "request", request)
+    paper = {"title": "Test", "abstract": "The first sentence. The second sentence."}
+    answer = Providers(False, selected=()).finding("Test claim", paper, print)
+    assert answer["direction"] == direction and answer["position"] == position
+    assert answer["quote"] == {"1": "The first sentence.", "2": "The second sentence.", "0": ""}[reply[1]]
+
+
+def test_bad_finding_stays_unreviewed(monkeypatch):
+    model = Providers(False, selected=())
+    monkeypatch.setattr(model, "complete", lambda *args: ["72", "57"])
+    with pytest.raises(sources.InvalidReply, match="verified"):
+        model.finding("Test claim", {"title": "Test", "abstract": "One sentence."}, print)
+    monkeypatch.setattr(model, "complete", lambda *args: ["101", "1"])
+    with pytest.raises(sources.InvalidReply, match="between"):
+        model.finding("Test claim", {"title": "Test", "abstract": "One sentence."}, print)
+
+
+@pytest.mark.parametrize("papers, copies", [(1, 30), (30, 2)])
+def test_duplicate_papers_and_extra_copies(papers, copies):
+    import dashboard
+
+    records = [
+        dict(id=f"Q1-P{i}-{j}", title=f"Paper {i}", url=f"https://arxiv.org/abs/{i}",
+             source="arXiv", abstract="A result.", question_id="Q1", score=.5)
+        for i in range(papers) for j in range(copies)
+    ]
+    view = dashboard.catalogue({"questions": [{"id": "Q1", "records": records, "attempts": []}]})
+    assert view["duplicated_papers"] == papers
+    assert view["duplicates"] == papers * (copies - 1)
+    assert view["shared"] == 0
+    assert all(p["citation_count"] is None for p in view["papers"])
+
+
+def test_saved_coverage_and_cross_question_duplicates(tmp_path):
+    import dashboard
+
+    def row(q, i, name, url, title, abstract, score):
+        return dict(id=f"{q}-P{i}", question_id=q, title=title, url=url, source=name,
+                    abstract=abstract, score=score)
+
+    a = row("Q1", 1, "arXiv", "https://arxiv.org/abs/111", "Graph theory", "A result.", .6)
+    b = row("Q1", 2, "OpenAlex", "https://openalex.org/W1", "Graph theory", None, None)
+    c = row("Q2", 1, "Semantic Scholar", "https://semanticscholar.org/paper/1", "Graph theory", "A result.", .9)
+    d = row("Q2", 2, "OpenAlex", "https://openalex.org/W2", "No text", " ", None)
+    b["citations"] = 17
+    c["citations"] = 12
+    report = {"run_id": "123456abcdef", "approved_at": "2027-01-02", "topic": "Graphs", "questions": [
+        {"id": "Q1", "records": [a, b], "attempts": [{"number": 1, "searches": [
+            {"source": "OpenAlex", "status": "ok", "notices": ["HTTP 429. Retrying."]}]}]},
+        {"id": "Q2", "records": [c, d], "attempts": [{"number": 1, "searches": [
+            {"source": "Semantic Scholar", "status": "error", "error": "HTTP 429"}]}]},
+    ]}
+    folder = tmp_path / report["run_id"]
+    folder.mkdir()
+    path = folder / "report.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    view = dashboard.open_report(tmp_path, report["run_id"])["dashboard"]
+    assert view["records"] == 4 and len(view["papers"]) == 1
+    assert view["duplicates"] == 1 and view["missing"] == 2 and view["shared"] == 1
+    paper = view["papers"][0]
+    assert paper["id"] == "Q1-P1" and paper["matches"]["Q2"]["score"] == .9
+    assert paper["citations"] == {"OpenAlex": 17, "Semantic Scholar": 12}
+    assert paper["citation_count"] == 17 and view["duplicated_papers"] == 1
+    assert view["coverage"]["OpenAlex"]["limited"] == 1 and view["coverage"]["OpenAlex"]["failed"] == 0
+    assert view["coverage"]["Semantic Scholar"]["limited"] == 1 and view["coverage"]["Semantic Scholar"]["failed"] == 1
+    assert json.loads(path.read_text(encoding="utf-8")) == report
+    with pytest.raises(ValueError):
+        dashboard.open_report(tmp_path, "../report")
 
 
 def test_live_review_form(tmp_path, monkeypatch):
@@ -728,7 +809,6 @@ def test_live_review_form(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "OUTPUT", tmp_path)
     monkeypatch.setattr(Providers, "plan", lambda self, topic, log: [SLEEP, *QUESTIONS[1:]])
     monkeypatch.setattr(Providers, "summarize", lambda self, paper, log, *, question: ("Summary", "Test"))
-    monkeypatch.setattr(Providers, "rephrase", lambda self, question, previous, log: question)
     monkeypatch.setattr(Providers, "search", lambda self, source, query, limit, log: [
         {"title": "Mixed ages", "year": 2024, "url": "https://arxiv.org/abs/1234",
          "abstract": "Children aged 2 to 6 years. Screen time and sleep quality were measured."}
@@ -755,7 +835,7 @@ def test_live_review_form(tmp_path, monkeypatch):
             assert not list(tmp_path.iterdir())
             page.locator("#approve").click()
             page.wait_for_selector("#results")
-            assert "1 ranked paper" in page.locator("#report").inner_text()
+            assert page.locator("#paper-count").inner_text() == "1 paper"
             assert "Needs review" not in page.locator("#report").inner_text()
             page.get_by_text("Original abstract", exact=True).first.click()
             assert "aged 2 to 6 years" in page.locator("#report").inner_text()
@@ -773,6 +853,23 @@ def test_browser(tmp_path, monkeypatch):
     from playwright.sync_api import sync_playwright
 
     monkeypatch.setattr(app, "OUTPUT", tmp_path)
+    from itertools import cycle
+    labels = cycle([("support", 78), ("challenge", -34), ("mixed", 0)] + [("insufficient", None)] * 5)
+    sample = Providers.sample
+
+    def cited_sample(self, query, limit):
+        rows = sample(self, query, limit)
+        for row, count in zip(rows, [99, 99, 0, 7, 3, 5, 6, None]):
+            row["citations"] = count
+        return rows
+
+    monkeypatch.setattr(Providers, "sample", cited_sample)
+
+    def finding(self, claim, paper, log):
+        direction, position = next(labels)
+        return dict(direction=direction, position=position, quote=paper["abstract"][:50])
+
+    monkeypatch.setattr(Providers, "finding", finding)
     with app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(channel="msedge", headless=True)
@@ -809,10 +906,10 @@ def test_browser(tmp_path, monkeypatch):
                 })
                 return (await response.json()).error === 'Approval required.'
             }""")
+            page.locator(".question textarea").nth(1).fill(QUESTIONS[1] + " " + "Long question " * 24)
             page.locator("#add").click()
             page.locator(".question button").last.click()
             page.locator("#limit").fill("8")
-            page.locator("#cutoff").fill("0.42")
             before = len(app.jobs)
             page.route("**/status", lambda route: route.abort(), times=1)
             page.locator("#approve").press("Enter")
@@ -823,12 +920,92 @@ def test_browser(tmp_path, monkeypatch):
             page.wait_for_selector("#results", timeout=60000)
             assert len(app.jobs) == before + 1
             assert page.locator(".paper a").count() > 0
-            assert page.locator(".gap").count() > 0
+            assert page.locator(".paper").count() == 8
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             for ext in ("json", "md"):
                 with page.expect_download() as download:
                     page.locator("#" + ext).click()
                 assert download.value.path().stat().st_size > 0
+            page.locator("#restart").click()
+            page.locator("#library summary").click()
+            page.locator("#saved-runs button").first.click()
+            page.wait_for_selector("#paper-count")
+            assert page.locator(".paper").count() == 8
+            assert len(app.jobs) == before + 1
+            assert page.locator("#coverage tbody tr").count() == 1
+            assert page.locator("#metrics button").all_text_contents() == [
+                "24Records", "8Cleaned", "8Duplicates", "16Extra copies", "0Missing Abstract"]
+            page.locator("#metrics button").nth(1).hover()
+            assert "DOI" in page.locator("#metric-help").inner_text()
+            page.locator("#metrics button").nth(2).hover()
+            assert "1 duplicate" in page.locator("#metric-help").inner_text()
+            page.locator("#metrics button").nth(3).focus()
+            assert "29 extra copies" in page.locator("#metric-help").inner_text()
+            page.keyboard.press("Escape")
+            assert not page.locator("#metric-help").is_visible()
+            page.locator("#citation-filter").select_option("most")
+            assert page.locator(".paper").count() == 2
+            assert all("99" in text for text in page.locator(".paper").all_inner_texts())
+            page.locator("#citation-filter").select_option("least")
+            assert page.locator(".paper").count() == 1
+            assert "Citations · arXiv sample 0" in page.locator(".paper").inner_text()
+            page.locator("#citation-filter").select_option("")
+            for order in ["most", "least"]:
+                page.locator("#sort").select_option(order)
+                counts = page.evaluate("visible.map(p => p.citation_count)")
+                assert counts[-1] is None
+                assert counts[:-1] == sorted(counts[:-1], reverse=order == "most")
+            assert page.locator("#coverage thead th").all_text_contents() == [
+                "Source", "Records", "Cleaned", "Unique to Source", "Missing Abstract", "Failed", "Rate limited"]
+            page.locator("#scope").click()
+            page.locator('[data-question="Q2"]').click()
+            assert page.locator("#scope").inner_text() == "Q2 · " + QUESTIONS[1] + " " + ("Long question " * 24).strip()
+            assert page.locator("#scope").evaluate("e => e.scrollWidth <= e.clientWidth")
+            assert not page.locator("#question-picker").evaluate("e => e.open")
+            assert not page.locator("#cluster, #scope-note").count()
+            assert page.locator("#claim-choice option").count() >= 3
+            assert not page.locator("#claim").is_visible()
+            for order in ["high", "low", "recent", "oldest"]:
+                page.locator("#sort").select_option(order)
+                values = page.evaluate("""order => Array.from(document.querySelectorAll('.paper'), card => {
+                    const p = reportData.dashboard.papers.find(p => 'paper-' + p.id === card.id);
+                    return order === 'high' || order === 'low' ? score(p) : Number(p.year);
+                })""", order)
+                assert values == sorted(values, reverse=order in ("high", "recent"))
+            page.locator("#groups button").first.click()
+            assert 0 < page.locator(".paper").count() < 8
+            page.locator("#groups button[aria-pressed=true]").click()
+            assert page.locator(".paper").count() == 8
+            page.locator("#claim-choice").select_option(index=1)
+            suggestion = page.locator("#claim-choice").input_value()
+            assert suggestion and not page.locator("#claim").is_visible()
+            page.locator("#analyse").click()
+            page.wait_for_selector("#finding-status:has-text('Local analysis complete')")
+            assert page.locator("#active-claim").inner_text() == suggestion
+            assert not page.locator("#manual-review, #papers select, #zoom-in, #zoom-out, #zoom-reset").count()
+            page.locator("#claim-choice").select_option("custom")
+            assert not page.locator("#assessment").is_visible()
+            page.locator("#claim").fill("Transformers improve translation accuracy.")
+            page.locator("#analyse").click()
+            page.wait_for_selector("#finding-status:has-text('Local analysis complete')")
+            assert page.locator("#active-claim").inner_text() == "Transformers improve translation accuracy."
+            points = page.locator("#scatter .point")
+            assert points.count() == 3
+            assert len(set(points.evaluate_all("points => points.map(p => p.style.left)"))) == 3
+            assert page.locator("#scatter .axis span").count() == 3
+            assert page.locator("#scatter .point.mixed").evaluate("e => e.style.left") == "50%"
+            page.locator("#scatter .point").first.click()
+            assert page.locator(".paper details[open]").count() == 1
+            page.locator("#balance .mixed").click()
+            assert page.locator(".paper").count() == 1
+            page.locator("#clear-filter").click()
+            page.locator("#scope").click()
+            page.locator('[data-question=""]').click()
+            assert page.locator(".paper").count() == 8
+            assert page.locator("#scatter .point").count() == 3
+            for width in (1280, 768, 390):
+                page.set_viewport_size({"width": width, "height": 850})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors
         finally:
             browser.close()

@@ -76,6 +76,118 @@ article { border-top: 1px solid #c7d7de; padding: 24px 0 }
 .paper { border-left: 3px solid #83b9b1; padding-left: 18px; margin: 24px 0 }
 .paper a { font-weight: 650 }
 .gap, #error { color: #933f0b; font-weight: 600 }
+#library { margin-bottom: 16px }
+#saved-runs { display: grid; gap: 8px; max-height: 280px; overflow: auto }
+#saved-runs button { text-align: left }
+main:has(#results:not([hidden])) { width: min(1120px, 94%) }
+.report-header, #groups, #balance, #metrics, #filters {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.report-header { justify-content: space-between; margin-bottom: 20px }
+.report-header h2, .report-header h3 { margin: 0 }
+#metrics { margin: 12px 0 20px }
+.coverage-metrics { position: relative }
+#metric-help {
+  position: absolute;
+  top: 100%;
+  width: 100%;
+  z-index: 3;
+  background: #122f42;
+  color: white;
+  padding: 12px 16px;
+  border-radius: 6px;
+  font-size: .93rem;
+  pointer-events: none;
+}
+#metrics > button {
+  text-align: left;
+  border: 1px solid transparent;
+  cursor: help;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: #e7f4f1;
+  flex: 1 1 130px;
+}
+#metrics > button:hover, #metrics > button:focus-visible { border-color: #00675d; background: #dcf0eb }
+#metrics strong { display: block; color: #005e55; font-size: 1.55rem }
+.table-wrap { overflow: auto; margin: 12px 0 }
+table { width: 100%; border-collapse: collapse; font-size: .92rem }
+th, td { padding: 10px; text-align: right; border-bottom: 1px solid #d5e0e5; white-space: nowrap }
+th:first-child { text-align: left }
+thead { background: #f3f6f7 }
+#coverage-note { margin: 8px 0; font-size: .93rem }
+#searches > div { margin-bottom: 12px }
+#report > .actions { margin: 18px 0 }
+#filters { display: block }
+#question-picker { width: 100%; margin-top: 6px }
+#scope {
+  padding: 10px 12px;
+  color: inherit;
+  font-weight: 400;
+  border: 1px solid #8095a1;
+  border-radius: 6px;
+}
+#question-options button { width: 100%; margin-top: 6px; text-align: left; font-weight: 400 }
+#claim[hidden] { display: none }
+#claim-choice { margin-bottom: 12px }
+#groups button[aria-pressed=true] { background: #005e55; color: white }
+#paper-count { margin-right: auto }
+#citation-note { margin-top: -12px }
+.report-header label { min-width: min(100%, 185px) }
+select {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid #8095a1;
+  background: white;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+}
+#groups, #balance { margin: 14px 0; gap: 8px }
+#groups button, #balance button { font-size: .9rem; padding: 6px 10px }
+#groups button { border-color: #9abcb8 }
+#findings { padding: 16px 0 }
+#finding-status { margin-top: 10px }
+#active-claim { font-weight: 600 }
+#balance .challenge { border-color: #9e431f; color: #9e431f }
+#balance .challenge:hover { background: #9e431f; color: white }
+#balance .mixed, #balance .insufficient, #balance .pending { border-color: #718692; color: #344e5f }
+#balance .mixed:hover, #balance .insufficient:hover, #balance .pending:hover { color: white }
+#balance button[aria-pressed=true] { background: #173a4d; color: white }
+#plot { margin: 18px 0 }
+#plot .table-wrap { background: #f5f8fa }
+#scatter { min-width: 280px }
+#plot .axis span { overflow-wrap: normal }
+.axis { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid #8095a1; color: #344e5f }
+.axis span:first-child { text-align: left }
+.axis span:last-child { text-align: right }
+.axis span { padding: 10px 6px; font-size: .85rem; text-align: center; font-weight: 600 }
+.plot-area { position: relative; height: clamp(240px, 42vh, 430px); border-left: 1px solid #8095a1 }
+.plot-area::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  height: 100%;
+  border-left: 1px dashed #8095a1;
+}
+.point.mixed { background: #526a79; border-color: #526a79 }
+.point { position: absolute; transform: translate(-50%, -50%); width: 18px; height: 18px; border-radius: 50%; padding: 0 }
+.point.challenge { background: #9e431f; border-color: #9e431f }
+.point:hover, .point:focus-visible { box-shadow: 0 0 0 3px #122f42 }
+.paper details a { margin-right: 14px }
+blockquote { border-left: 3px solid #9abcb8; margin: 8px 0; padding: 4px 12px; color: #344e5f }
+@media (max-width: 540px) {
+  #metrics > button { padding: 8px 12px; flex-basis: 110px }
+  .report-header label { width: 100% }
+  .paper { padding-left: 12px }
+  .axis span { font-size: .78rem; padding: 8px 2px }
+}
 @media (max-width: 540px) {
   .question { display: block; margin-bottom: 20px }
   .actions { align-items: stretch; flex-direction: column; text-align: center }

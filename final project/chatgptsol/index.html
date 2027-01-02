@@ -7,12 +7,17 @@
   <title>Research assistant</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
+  <script defer src="/dashboard.js"></script>
 </head>
 <body>
 <header><div class="wrap"><strong>Research assistant</strong><span>Local workspace</span></div></header>
 <main class="wrap">
   <form id="setup">
     <h1>Plan a literature search</h1>
+    <details id="library">
+      <summary>Open a saved report</summary>
+      <div id="saved-runs"></div>
+    </details>
     <fieldset id="inputs">
       <legend>Search mode</legend>
       <div class="modes">
@@ -54,7 +59,7 @@
   </form>
   <form id="plan" hidden>
     <h2 tabindex="-1">Review the plan</h2>
-    <p>Edit the questions to match your scope. The Planner can rephrase a question twice if it finds fewer than three distinct papers.</p>
+    <p>Edit the questions to match your scope. Each selected source is searched once per question.</p>
     <fieldset id="review">
       <fieldset id="sources" hidden>
         <legend>Search sources</legend>
@@ -63,8 +68,7 @@
       <div id="questions"></div>
       <button type="button" class="secondary" id="add">Add question</button>
       <div class="settings">
-        <label id="demo-cutoff">Cosine similarity cutoff<input id="cutoff" type="number" step="0.01" value="0.40" min="-1" max="1" required></label>
-        <label>Records per source per attempt<input id="limit" type="number" value="10" min="1" max="100" required></label>
+        <label>Records per source per question<input id="limit" type="number" value="10" min="1" max="100" required></label>
       </div>
       <p id="ranking-note"></p>
       <button id="approve">Approve plan and search</button>
@@ -78,12 +82,81 @@
   <p id="error" role="alert" tabindex="-1"></p>
   <button type="button" id="reconnect" hidden>Reconnect</button>
   <section id="results" hidden>
-    <h2 tabindex="-1">Research report</h2>
-    <p id="saved"></p>
-    <div class="actions"><a id="md">Download Markdown</a><a id="json">Download JSON</a>
-      <button class="secondary" id="restart">New search</button></div>
-    <p>Check each summary against its source. A gap means this search found fewer than three distinct papers. Other literature may exist.</p>
-    <div id="report"></div>
+    <div class="report-header">
+      <div>
+        <small id="saved"></small>
+        <h2 tabindex="-1" id="report-title">Research report</h2>
+      </div>
+      <button class="secondary" id="restart">New search</button>
+    </div>
+    <div id="report">
+      <h3>Search coverage</h3>
+      <div class="coverage-metrics">
+        <div id="metrics"></div>
+        <div id="metric-help" role="tooltip" hidden></div>
+      </div>
+      <div class="table-wrap">
+        <table id="coverage">
+          <thead><tr><th>Source</th><th>Records</th><th>Cleaned</th><th>Unique to Source</th>
+            <th>Missing Abstract</th><th>Failed</th><th>Rate limited</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="coverage-note"></p>
+      <details id="searches"><summary>Search details and queries</summary></details>
+      <div class="actions"><a id="md">Download Markdown</a><a id="json">Download JSON</a></div>
+      <article id="explorer">
+        <h3>Explore papers</h3>
+        <fieldset id="filters">
+          <legend>Research question</legend>
+          <details id="question-picker">
+            <summary id="scope">All questions</summary>
+            <div id="question-options"></div>
+          </details>
+        </fieldset>
+        <div id="findings">
+          <fieldset id="claim-controls">
+            <label for="claim-choice">Claim to compare</label>
+            <select id="claim-choice"></select>
+            <input id="claim" type="text" maxlength="600" aria-label="Your claim" placeholder="Enter your own claim" hidden>
+            <div class="actions">
+              <button id="analyse" disabled>Analyse with local Llama</button>
+            </div>
+          </fieldset>
+          <div id="groups" aria-label="Filter by shared keywords"></div>
+          <small id="finding-status" role="status"></small>
+          <div id="assessment" hidden>
+            <h3>Agreement and disagreement</h3>
+            <p id="active-claim"></p>
+            <div id="balance"></div>
+            <small>Check the cited sentence against the abstract. Llama estimates the direction and strength of the finding. The score does not measure effect size. Select a point to open its paper.</small>
+            <div id="plot" hidden>
+              <small>Each point is a paper. Left challenges the claim, right supports it. Higher points are more relevant.</small>
+              <small id="plot-range"></small>
+              <div class="table-wrap"><div id="scatter"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="report-header"><h3 id="paper-count"></h3>
+          <button id="clear-filter" class="secondary" hidden>Show all findings</button>
+          <label for="citation-filter">Citations<select id="citation-filter">
+            <option value="">All papers</option>
+            <option value="most">Most cited</option>
+            <option value="least">Least cited</option>
+          </select></label>
+          <label for="sort">Sort by<select id="sort">
+            <option value="high">Most relevant</option>
+            <option value="low">Least relevant</option>
+            <option value="recent">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="most">Most cited first</option>
+            <option value="least">Least cited first</option>
+          </select></label>
+        </div>
+        <small id="citation-note"></small>
+        <div id="papers"></div>
+      </article>
+    </div>
   </section>
 </main>
 </body>

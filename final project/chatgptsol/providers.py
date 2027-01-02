@@ -15,11 +15,6 @@ QUESTIONS = [
     "How do BERT pretraining methods improve language understanding?",
     "How do transformer models process low-resource African languages?",
 ]
-ALTERNATIVES = [
-    ["Efficient self-attention for long documents", "Reducing the complexity of attention over long sequences"],
-    ["BERT pretraining for natural language understanding", "Language understanding with pretrained BERT models"],
-    ["African languages with limited data in transformer models", "Low-resource African language processing with transformers"],
-]
 LOCAL_MODEL = "llama3.2"
 ROOT = Path(__file__).resolve().parent
 
@@ -145,13 +140,35 @@ class Providers:
         )
         return self.complete(instruction, {"topic": topic}, "questions", 3, log)
 
-    def rephrase(self, question, previous, log):
-        if self.demo:
-            if question in QUESTIONS:
-                return ALTERNATIVES[QUESTIONS.index(question)][len(previous) - 1]
-            return f"Research on {question.rstrip('?')}" if len(previous) == 1 else f"Studies addressing {question}"
-        return self.complete("Reword the approved research question for literature search. Preserve all constraints and avoid previous wording.",
-                             {"approved": question, "previous": previous}, "questions", 1, log)[0]
+    def finding(self, claim, paper, log):
+        """Estimate direction and look up evidence in the original abstract."""
+        sentences = re.split(r"(?<=[.!?])\s+", paper["abstract"][:5500])
+        instruction = (
+            "Does the evidence in the abstract support the claim? Return two strings: "
+            "an integer score from -100 to +100 and the number of the sentence containing the result. "
+            "Score the direction and how directly the finding addresses the claim. "
+            "A positive score means the finding supports the claim, a negative score means it "
+            "contradicts the claim. A clear, direct result merits a score near either endpoint. "
+            "A partial result merits a score closer to zero. Use zero for conflicting results. "
+            "If the abstract lacks a relevant result, return [\"insufficient\",\"0\"]. "
+            "For example, for the claim 'X reduces latency', the sentence 'X increased latency' "
+            "in sentence 1 gives [\"-96\",\"1\"], and 'X reduced latency' in sentence 2 gives "
+            "[\"95\",\"2\"]. 'X reduced latency on A but increased it on B' in sentence 1 "
+            "gives [\"0\",\"1\"]. Do not score the aim or introduction. "
+            "Use the actual sentence number, and choose a score for this specific evidence."
+        )
+        data = {"claim": claim, "title": paper["title"],
+                "sentences": {str(i): text for i, text in enumerate(sentences, 1)}}
+        value, reference = self.complete(instruction, data, "finding", 2, log)
+        if value.lower() == "insufficient" and reference == "0":
+            return dict(direction="insufficient", position=None, quote="")
+        if not re.fullmatch(r"[+-]?[0-9]{1,3}", value) or abs(int(value)) > 100:
+            raise sources.InvalidReply("Expected a finding score between -100 and 100.")
+        if reference not in data["sentences"]:
+            raise sources.InvalidReply("The finding could not be verified against the abstract.")
+        position = int(value)
+        direction = "support" if position > 0 else "challenge" if position < 0 else "mixed"
+        return dict(direction=direction, position=position, quote=data["sentences"][reference])
 
     def summarize(self, paper, log, *, question=None):
         abstract = paper["abstract"]

@@ -10,34 +10,34 @@ def escape(value):
 
 def markdown(report):
     mode = "Offline sample" if report["demo"] else "Live search"
-    cutoff = f'Cutoff {report["cutoff"]}.' if report["demo"] else "Scores determine order only."
     lines = [f'# {escape(report["topic"])}', "", f'{mode} · {report["approved_at"]}',
-             "", f'{report["ranking"]}. {cutoff} Limit {report["limit"]} per source per attempt.',
-             "", "Scores estimate relevance. Review each summary against its source."]
+             "", f'{report["ranking"]}. Limit {report["limit"]} per source and question.']
     if report["demo"]:
-        lines += ["", "A fixed arXiv sample is replayed for every attempt. Summaries are abstract excerpts."]
+        lines += ["", "A fixed arXiv sample is used for every question. Summaries are abstract excerpts."]
+    view = report["dashboard"]
+    lines += ["", "## Search coverage", "",
+              f'{view["records"]} records · {len(view["papers"])} cleaned · {view["missing"]} missing abstracts',
+              f'{view["duplicated_papers"]} papers found more than once · {view["duplicates"]} extra copies',
+              f'{view["shared"]} papers found across multiple sources', "",
+              "| Source | Records | Cleaned | Unique to Source | Missing Abstract | Failed | Rate limited |",
+              "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for source, stats in view["coverage"].items():
+        lines.append("| " + source + " | " + " | ".join(str(v) for v in stats.values()) + " |")
     for q in report["questions"]:
-        rows = {r["id"]: r for r in q["records"]}
-        lines += ["", f'## {q["id"]} · {escape(q["approved"])}', ""]
-        if q["gap"]:
-            lines.append("**Evidence gap** · Fewer than three distinct papers were ranked in this search. Other literature may exist.")
-        for a in q["attempts"]:
-            lines += ["", f'Attempt {a["number"]} · {escape(a["wording"])}']
-            for call in a["searches"]:
-                result = call.get("error", str(call["count"]) + " records")
-                if "reused_from" in call:
-                    result = f'Reused attempt {call["reused_from"]} · {result}'
-                elapsed = call.get("elapsed_seconds", "—")
-                lines.append(f'- {call["source"]} · {escape(call["query"])} · {result} · {elapsed} s')
-        for pid in q["ranked_ids"]:
-            row = rows[pid]
-            lines += ["", f'### [{escape(row["title"])}](<{row["url"]}>)', "",
-                      f'{pid} · {row["source"]} · {row.get("year") or "Undated"} · {row["score"]:.4f} · {row["method"]}']
-            lines.extend(["", escape(row["summary"])])
-        lines += ["", "#### Retrieval records", ""]
-        for row in rows.values():
-            score = "Unscored" if row["score"] is None else f'{row["score"]:.4f}'
-            lines.append(f'- {row["id"]} · {row["source"]} · {score} · {row["decision"]} · {escape(row["title"])}')
+        lines += ["", f'## {q["id"]} · {escape(q["approved"])}']
+        for call in q["attempts"][0]["searches"]:
+            result = call.get("error", str(call["count"]) + " records")
+            lines.append(f'- {call["source"]} · {escape(call["query"])} · {result} · {call["elapsed_seconds"]} s')
+    rows = {r["id"]: r for q in report["questions"] for r in q["records"]}
+    lines.extend(["", "## Papers"])
+    for paper in sorted(view["papers"], key=lambda p: max(m["score"] for m in p["matches"].values()), reverse=True):
+        row = rows[paper["id"]]
+        scores = " · ".join(f'{qid} {match["score"]:.4f}' for qid, match in paper["matches"].items())
+        citations = " · ".join(f"{source} {count}" for source, count in paper["citations"].items())
+        lines += ["", f'### [{escape(row["title"])}](<{row["url"]}>)', "",
+                  f'Citations · {citations}' if citations else "Citations unavailable",
+                  f'{", ".join(paper["sources"])} · {paper["date"] or paper["year"] or "Undated"} · {scores}',
+                  "", escape(row["summary"])]
     return "\n".join(lines) + "\n"
 
 
@@ -59,13 +59,13 @@ class Storage:
             if saved != report or text != markdown(saved):
                 raise ValueError("Report verification failed.")
             for q in saved["questions"]:
-                for row in q["records"]:
-                    if row["question_id"] != q["id"]:
-                        raise ValueError("Mismatched question identifier.")
-                    if row["id"] not in q["ranked_ids"]:
-                        continue
-                    if f'(<{row["url"]}>)' not in text:
-                        raise ValueError("Missing source link.")
-                    if not row.get("summary"):
-                        raise ValueError("Missing summary.")
+                if any(row["question_id"] != q["id"] for row in q["records"]):
+                    raise ValueError("Mismatched question identifier.")
+            rows = {r["id"]: r for q in saved["questions"] for r in q["records"]}
+            for paper in saved["dashboard"]["papers"]:
+                row = rows[paper["id"]]
+                if f'(<{row["url"]}>)' not in text:
+                    raise ValueError("Missing source link.")
+                if not row.get("summary"):
+                    raise ValueError("Missing summary.")
             path.rename(target)

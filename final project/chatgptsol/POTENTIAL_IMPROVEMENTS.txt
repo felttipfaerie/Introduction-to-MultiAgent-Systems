@@ -37,3 +37,24 @@ selected or implemented for this item.
 
 Reference
 https://learn.microsoft.com/en-us/windows/win32/secauthn/kinds-of-credentials
+
+02  Validate claim classifications and cluster usefulness
+---------------------------------------------------------
+Date 2 January 2027
+Status Open for review
+Related decision DESIGN_DECISIONS.txt, entry 42
+
+[ChatGPT] A local Llama trial selected a study setup sentence instead of
+the result. A sentence reference confirms the text exists but cannot
+establish that it supports the label. Mixed results and context changes
+can also be difficult to identify. Entry 43 removed manual correction.
+The app keeps unverifiable responses awaiting review.
+
+[ChatGPT] Evaluate a sample of computing abstracts against independent
+reviewer labels for support, challenge, mixed and insufficient evidence.
+Check whether the selected sentence actually reports a result, and whether
+the direction scores agree. Entry 44 replaces the strength labels. Check
+whether the model repeats example scores and how well it distinguishes
+mixed evidence. Compare how often students find useful papers
+through the vocabulary clusters and whether the shared terms describe
+their methods or research problems. These checks are proposed for review.
